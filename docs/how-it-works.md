@@ -221,7 +221,14 @@ can't affect it, and the engine ignores the preview's own WebGL context.
 - Clicking a mesh toggles it: the click is resolved by rendering mesh IDs into an offscreen buffer and reading the
   pixel under the cursor. Excluded meshes stay visible as transparent ghosts.
 - Every row of the list has a thumbnail rendered from the mesh alone, from the front right and a little above, and a
-  line with its triangles, texture size and dimensions. Thumbnails are drawn a few per frame, for the rows on screen.
+  line with its triangles, texture size and dimensions. Thumbnails are drawn in 8 ms slices, one batch per animation
+  frame, with the rows on screen first; a row's picture is redrawn when it is checked or unchecked or when its
+  material changes, and it is drawn faint when the mesh is excluded.
+- Textures are decoded and uploaded a couple at a time, the base color of every mesh first, the uploads on animation
+  frames; so a long list fills in within a few seconds while scrolling stays smooth. A material handed over late is
+  only accepted if the mesh still refers to it, so an older texture can't replace a newer one.
+- Closing the preview frees everything it allocated — textures, decoded bitmaps, encoded PNG blobs and its buffers
+  and program; a decode still running when it closes uploads nothing, and the preview can't reappear after it closed.
 - After the download the same renderer makes small thumbnails of the biggest saved meshes for the toolbar popup,
   which lists them under *Last rip* together with what was left out, next to the canvases found on the page.
 - **Turntable video:** <kbd>V</kbd> (or **Video**) turns the selected meshes once around in 6 seconds and records the

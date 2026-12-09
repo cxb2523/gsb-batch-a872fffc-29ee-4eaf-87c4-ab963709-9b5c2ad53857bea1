@@ -25,6 +25,10 @@ Object.defineProperty(window, ENGINE_FLAG, {
 			if (!viewerApi && api)
 				viewerApi = api;
 		},
+		/* the preview's functions, for tests that drive it without the pick UI */
+		viewer(name) {
+			return testHook && viewerApi ? viewerApi[name] : null;
+		},
 		ownCanvas(canvas) {
 			ownCanvases.add(canvas);
 		},

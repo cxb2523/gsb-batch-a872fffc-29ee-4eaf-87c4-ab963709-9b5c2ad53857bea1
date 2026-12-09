@@ -20,6 +20,7 @@ const native = {
 	addEventListener: EventTarget.prototype.addEventListener,
 	removeEventListener: EventTarget.prototype.removeEventListener,
 	requestAnimationFrame: window.requestAnimationFrame.bind(window),
+	cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
 	setTimeout: window.setTimeout.bind(window),
 	clearTimeout: window.clearTimeout.bind(window),
 	createImageBitmap: typeof window.createImageBitmap === 'function' ? window.createImageBitmap.bind(window) : null,
@@ -52,7 +53,6 @@ h1 { margin: 0; font-size: 15px; font-weight: 600; }
 .item { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 8px; cursor: pointer; user-select: none; }
 .item:hover, .item.hover { background: #2a2d33; }
 .item.off .text { color: #80868b; }
-.item.off canvas { opacity: .45; }
 .item canvas { width: 40px; height: 40px; border-radius: 6px; flex: none; background: #2a2d33; }
 .item .text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .item .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -291,9 +291,17 @@ class View {
 		this.distance = 1;
 		this.target = [0, 0, 0];
 		this.frameScheduled = false;
+		this.frameRequest = 0;
 		this.textures = new Map();   // PNG Blob -> promise of { texture, thumbnail }, shared by the meshes using it
 		this.glTextures = [];
 		this.thumbnails = [];
+		this.released = new Set();   // textures a newer material replaced, freed when no mesh shows them
+		this.decodeLimit = 2;        // decodes/uploads run two at a time, so big textures don't hitch every scroll frame
+		this.decodeActive = 0;
+		this.decodeWaiters = [];
+		this.uploadQueue = [];       // texture uploads run a few milliseconds per frame, never in bursts
+		this.uploadFrame = 0;
+		this.liveTextures = 0;       // for the tests: what is still allocated
 		registry.ownCanvas(canvas);
 		const gl = this.gl = apply(native.getContext, canvas, ['webgl2', { antialias: true, alpha: false, preserveDrawingBuffer: false }]);
 		if (!gl)
@@ -358,17 +366,22 @@ class View {
 				if (p[i + k] > hi[k]) hi[k] = p[i + k];
 			}
 		}
-		const entry = { index, vao, buffers, count: mesh.triangles.length, texture: null, bitmap: null, lo, hi, source: mesh, loaded: new Map() };
+		const entry = { index, vao, buffers, count: mesh.triangles.length, texture: null, bitmap: null, lo, hi, source: mesh, loaded: new Map(), version: 0 };
 		entry.loading = this.loadMaps(entry);
 		return entry;
 	}
 
 	/* The base color texture first (it also gives the list its picture), then the maps that make metal look like metal.
-	 * Maps can arrive later (see update), so this runs again and only loads what is new. */
+	 * Maps can arrive later (see update), so this runs again and only loads what is new. A texture that arrives after
+	 * the mesh's material has changed again is dropped instead of overwriting the newer one. */
 	async loadMaps(entry) {
-		if (!native.createImageBitmap)
+		if (!native.createImageBitmap || this.disposed)
 			return;
-		for (const [key] of MAPS) {
+		// The base color first: it is the row's picture and every other map waits for it anyway
+		const keys = MAPS.map(([key]) => key).sort((a, b) => (b === 'texture') - (a === 'texture'));
+		for (const key of keys) {
+			if (this.disposed)
+				return;
 			const blob = entry.source[key];
 			if (!blob || entry.loaded.get(key) === blob)
 				continue;
@@ -380,24 +393,165 @@ class View {
 				this.textures.set(blob, shared = this.decodeTexture(blob, base ? entry.source.textureWidth : 0, base ? entry.source.textureHeight : 0, base));
 			}
 			const decoded = await shared;
-			if (!decoded || this.disposed)
+			if (this.disposed)
 				return;
-			entry[key] = decoded.texture;
-			if (key === 'texture')
-				entry.bitmap = decoded.thumbnail;
+			// The material may have moved on while this was decoding: an older texture must not replace a newer one,
+			// and what was decoded for the old one is freed unless another mesh still shows it
+			if (entry.source[key] !== blob) {
+				if (decoded && !this.textures.has(blob))
+					this.released.add(decoded);
+				this.releaseTextures();
+				continue;
+			}
+			if (!decoded)
+				continue;
+			this.setTextures(entry, key, decoded);
 			if (this.onTexture)
 				this.onTexture(entry);
 			this.request();
 		}
+		this.releaseTextures();
+	}
+
+	/* Gives entry[key] a decoded texture. The texture it replaces is freed once no other mesh shows it. */
+	setTextures(entry, key, decoded) {
+		const previous = entry.textures && entry.textures.get(key);
+		if (!entry.textures)
+			entry.textures = new Map();
+		entry.textures.set(key, decoded);
+		entry[key] = decoded.texture;
+		if (key === 'texture' && decoded.thumbnail)
+			entry.bitmap = decoded.thumbnail;
+		entry.version++;
+		if (previous && previous.texture !== decoded.texture)
+			this.released.add(previous);
+	}
+
+	/* Deletes replaced textures that no mesh uses any more (temporary only otherwise, until the view is disposed). */
+	releaseTextures() {
+		if (!this.released || !this.released.size)
+			return;
+		const inUse = new Set();
+		for (const mesh of this.meshes)
+			for (const decoded of (mesh.textures ? mesh.textures.values() : []))
+				inUse.add(decoded.texture);
+		for (const decoded of this.released) {
+			// Another mesh still shows this texture (and its bitmap): leave it to be freed with the view
+			if (inUse.has(decoded.texture))
+				continue;
+			this.released.delete(decoded);
+			this.deleteTexture(decoded.texture);
+			if (decoded.thumbnail) {
+				decoded.thumbnail.close();
+				decoded.thumbnail = null;
+			}
+		}
+	}
+
+	deleteTexture(texture) {
+		if (!texture)
+			return;
+		const index = this.glTextures.indexOf(texture);
+		if (index >= 0) {
+			this.glTextures.splice(index, 1);
+			this.liveTextures = Math.max(0, this.liveTextures - 1);
+		}
+		if (this.gl)
+			this.gl.deleteTexture(texture);
+	}
+
+	/* Uploads a decoded bitmap on the next animation frame, so a texture never lands inside a scroll frame. Resolves
+	 * false when the view was disposed before the frame ran. */
+	uploadTexture(texture, bitmap) {
+		if (this.disposed || !this.gl)
+			return Promise.resolve(false);
+		return new Promise(resolve => {
+			const job = (cancelled) => {
+				// isTexture is deliberately not used: with some drivers it says false for a texture that was created
+				// but not yet bound, and the view's own list already tells whether the texture is still ours
+				if (cancelled || this.disposed || !this.gl || this.glTextures.indexOf(texture) < 0)
+					return resolve(false);
+				const gl = this.gl;
+				gl.bindTexture(gl.TEXTURE_2D, texture);
+				gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+				gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+				gl.generateMipmap(gl.TEXTURE_2D);
+				gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+				gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
+				gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+				resolve(true);
+			};
+			// Off-screen work (the popup's thumbnails) can't wait for an animation frame, which a hidden tab doesn't get
+			if (this.data.immediateUpload) {
+				job(false);
+				return;
+			}
+			this.uploadQueue.push(job);
+			this.pumpUploads();
+		});
+	}
+
+	pumpUploads() {
+		if (this.uploadFrame || this.disposed)
+			return;
+		this.uploadFrame = native.requestAnimationFrame(() => {
+			this.uploadFrame = 0;
+			const begin = performance.now();
+			while (this.uploadQueue.length && performance.now() - begin < 4) {
+				const job = this.uploadQueue.shift();
+				try {
+					job();
+				} catch (err) {
+					// a broken texture must not stop the others
+				}
+			}
+			if (this.uploadQueue.length)
+				this.pumpUploads();
+		});
+	}
+
+	/* The 68 px copy for the list; a failed resize just leaves the row its color. */
+	async makeThumbnail(bitmap) {
+		try {
+			return await native.createImageBitmap(bitmap, { resizeWidth: 68, resizeHeight: 68, resizeQuality: 'medium' });
+		} catch (err) {
+			return null;
+		}
+	}
+
+	async acquireDecode() {
+		if (this.decodeActive < this.decodeLimit) {
+			this.decodeActive++;
+			return true;
+		}
+		return new Promise(resolve => this.decodeWaiters.push(resolve));
+	}
+
+	releaseDecode() {
+		this.decodeActive--;
+		while (this.decodeActive < this.decodeLimit && this.decodeWaiters.length) {
+			const next = this.decodeWaiters.shift();
+			if (this.disposed) {
+				next(false);
+				continue;
+			}
+			this.decodeActive++;
+			next(true);
+		}
 	}
 
 	/* Decodes a PNG straight at preview size (at most 2048 pixels, less for thumbnails); the base color also keeps a
-	 * small copy for the list. */
+	 * small copy for the list. When the view is disposed mid-decode nothing is uploaded and every bitmap is closed. */
 	async decodeTexture(blob, width, height, withThumbnail) {
 		const limit = this.data.textureLimit || 2048;
 		const scale = width > 0 && height > 0 ? Math.min(1, limit / Math.max(width, height)) : 1;
-		let bitmap = null;
+		let bitmap = null, thumbnail = null, slot = false;
 		try {
+			slot = await this.acquireDecode();
+			if (!slot)
+				return null;
+			if (this.disposed || !this.gl)
+				return null;
 			try {
 				bitmap = scale < 1
 					? await native.createImageBitmap(blob, { resizeWidth: Math.max(1, Math.round(width * scale)), resizeHeight: Math.max(1, Math.round(height * scale)), resizeQuality: 'medium' })
@@ -407,35 +561,38 @@ class View {
 			} catch (err) {
 				bitmap = await native.createImageBitmap(blob); // resize options not supported
 			}
-			if (this.disposed)
+			if (this.disposed || !this.gl)
 				return null;
 			const gl = this.gl;
 			const texture = gl.createTexture();
+			if (!texture)
+				return null;
 			this.glTextures.push(texture);
-			gl.bindTexture(gl.TEXTURE_2D, texture);
-			gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-			gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
-			gl.generateMipmap(gl.TEXTURE_2D);
-			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT);
-			gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
-			let thumbnail = null;
-			try {
-				if (withThumbnail)
-					thumbnail = await native.createImageBitmap(bitmap, { resizeWidth: 68, resizeHeight: 68, resizeQuality: 'medium' });
-				if (thumbnail && this.disposed)
-					thumbnail.close();
-				else if (thumbnail)
-					this.thumbnails.push(thumbnail);
-			} catch (err) {
-				// the list shows the material color instead
+			this.liveTextures++;
+			// The upload happens on an animation frame (a few ms at a time), not while a scroll frame is being drawn
+			const uploaded = await this.uploadTexture(texture, bitmap);
+			if (!uploaded) {
+				this.deleteTexture(texture);
+				return null;
 			}
-			return { texture, thumbnail };
+			if (withThumbnail)
+				thumbnail = await this.makeThumbnail(bitmap);
+			if (this.disposed) {
+				if (thumbnail)
+					thumbnail.close();
+				this.deleteTexture(texture);
+				return null;
+			}
+			if (thumbnail)
+				this.thumbnails.push(thumbnail);
+			return { texture, thumbnail, blob };
 		} catch (err) {
 			return null;
 		} finally {
 			if (bitmap)
 				bitmap.close();
+			if (slot)
+				this.releaseDecode();
 		}
 	}
 
@@ -505,7 +662,8 @@ class View {
 		if (this.frameScheduled || this.disposed || !this.gl)
 			return;
 		this.frameScheduled = true;
-		native.requestAnimationFrame(() => {
+		this.frameRequest = native.requestAnimationFrame(() => {
+			this.frameRequest = 0;
 			this.frameScheduled = false;
 			if (!this.disposed)
 				this.render();
@@ -642,10 +800,11 @@ class View {
 	}
 
 	/* Renders one mesh on its own, from the front right and a little above, at twice the size (drawn smaller it comes
-	 * out smooth). Returns a 2D canvas to copy from right away, or null. */
-	thumbnailCanvas(index, size) {
+	 * out smooth). Returns a 2D canvas to copy from right away, or null. An excluded mesh is drawn faint, the way it
+	 * appears in the 3D view. */
+	thumbnailCanvas(index, size, selected = true) {
 		const gl = this.gl, mesh = this.meshes[index];
-		if (!gl || !mesh || !(mesh.lo[0] <= mesh.hi[0]))
+		if (!gl || this.disposed || !mesh || !(mesh.lo[0] <= mesh.hi[0]))
 			return null;
 		const pixels = size * 2;
 		if (!this.thumbTarget || this.thumbTarget.pixels !== pixels) {
@@ -689,7 +848,7 @@ class View {
 		gl.disable(gl.BLEND);
 		gl.disable(gl.CULL_FACE);
 		gl.depthMask(true);
-		this.drawMesh(mesh, 1, 0);
+		this.drawMesh(mesh, selected ? 1 : 0.18, selected ? 0 : 0.35);
 		const rows = new Uint8Array(pixels * pixels * 4);
 		gl.readPixels(0, 0, pixels, pixels, gl.RGBA, gl.UNSIGNED_BYTE, rows);
 		gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -722,7 +881,28 @@ class View {
 	}
 
 	dispose() {
+		if (this.disposed)
+			return;
 		this.disposed = true;
+		if (this.frameRequest) {
+			native.cancelAnimationFrame(this.frameRequest);
+			this.frameRequest = 0;
+		}
+		if (this.uploadFrame) {
+			native.cancelAnimationFrame(this.uploadFrame);
+			this.uploadFrame = 0;
+		}
+		// Pending uploads resolve false, so the decodes waiting on them close their bitmaps and stop
+		const pending = this.uploadQueue.splice(0);
+		for (const job of pending)
+			job(true);
+		// Let decodes waiting for a slot know the view is gone; running ones see this.disposed after their await
+		while (this.decodeWaiters.length) {
+			const next = this.decodeWaiters.shift();
+			next(false);
+		}
+		this.textures.clear();
+		this.released.clear();
 		const gl = this.gl;
 		if (!gl)
 			return;
@@ -732,11 +912,16 @@ class View {
 			gl.deleteVertexArray(mesh.vao);
 			for (const buffer of mesh.buffers)
 				gl.deleteBuffer(buffer);
+			mesh.textures = null;
+			mesh.bitmap = null;
 		}
 		for (const texture of this.glTextures)
 			gl.deleteTexture(texture);
+		this.glTextures.length = 0;
+		this.liveTextures = 0;
 		for (const thumbnail of this.thumbnails)
 			thumbnail.close();
+		this.thumbnails.length = 0;
 		if (this.grid) {
 			gl.deleteVertexArray(this.grid.vao);
 			gl.deleteBuffer(this.grid.buffer);
@@ -750,30 +935,65 @@ class View {
 
 /* ---- the preview overlay ---- */
 
+/* Tests drive the preview without its shadow root; this hands them the open view and counts opens/closes. */
+function exposeTestView(view) {
+	const stats = (window.__WEBGLRIPPER_TEST__.preview = window.__WEBGLRIPPER_TEST__.preview || { opens: 0, closes: 0 });
+	window.__WEBGLRIPPER_TEST__.previewView = view;
+	stats.opens++;
+	view.closed = false;
+	const dispose = view.dispose;
+	view.dispose = function () {
+		if (!this.closed) {
+			this.closed = true;
+			stats.closes++;
+			if (window.__WEBGLRIPPER_TEST__.previewView === this)
+				window.__WEBGLRIPPER_TEST__.previewView = null;
+		}
+		const live = this.liveTextures;
+		dispose.call(this);
+		// what was allocated while it was open, and what is left once everything has been freed
+		stats.lastLive = live;
+		stats.lastTextures = this.liveTextures;
+		stats.lastThumbnails = this.thumbnails.length;
+		stats.glTexturesLeft = this.glTextures.length;
+	};
+}
+
 const srgb = (c) => Math.pow(Math.min(Math.max(c, 0), 1), 1 / 2.2);
 
 const THUMBNAIL_SIZE = 40; // CSS pixels
 
+/* Paints a row's picture: the mesh rendered on its own with its texture when that is possible, otherwise its base
+ * color texture, otherwise its material color. An excluded mesh is drawn faint, so a row never keeps a picture of its
+ * old state. Returns what was drawn, so the caller can skip repainting an unchanged cell. */
 function drawThumbnail(canvas, view, entry, render) {
 	const ratio = Math.min(window.devicePixelRatio || 1, 2);
 	const size = Math.round(THUMBNAIL_SIZE * ratio);
-	canvas.width = canvas.height = size;
+	if (canvas.width !== size || canvas.height !== size)
+		canvas.width = canvas.height = size;
 	const context = canvas.getContext('2d');
 	if (!context)
-		return;
-	const rendered = render && entry ? view.thumbnailCanvas(entry.index, size) : null;
+		return null;
+	context.clearRect(0, 0, size, size);
+	const selected = !!(entry && entry.source && entry.source.selected);
+	const rendered = render && entry && !view.disposed ? view.thumbnailCanvas(entry.index, size, selected) : null;
 	if (rendered) {
 		context.drawImage(rendered, 0, 0, size, size);
-		return;
+		return 'render';
 	}
 	if (entry && entry.bitmap) {
-		context.drawImage(entry.bitmap, 0, 0, canvas.width, canvas.height);
-		return;
+		context.globalAlpha = selected ? 1 : 0.45;
+		context.drawImage(entry.bitmap, 0, 0, size, size);
+		context.globalAlpha = 1;
+		return 'bitmap';
 	}
 	const color = (entry && entry.source.color) || [0.6, 0.6, 0.62, 1];
 	const channel = (c) => Math.round(srgb(c) * 255);
+	context.globalAlpha = selected ? 1 : 0.45;
 	context.fillStyle = `rgb(${channel(color[0])}, ${channel(color[1])}, ${channel(color[2])})`;
-	context.fillRect(0, 0, canvas.width, canvas.height);
+	context.fillRect(0, 0, size, size);
+	context.globalAlpha = 1;
+	return 'color';
 }
 
 /* Turns the camera once around the selected meshes and records the canvas as WebM. */
@@ -872,11 +1092,17 @@ function open(data) {
 		append(backdrop, stage, aside);
 		append(root, backdrop);
 
-		const view = openView = new View(canvas, data);
+		const view = new View(canvas, data);
+		if (window.__WEBGLRIPPER_TEST__)
+			exposeTestView(view);
+		if (view.gl)
+			openView = view;
 		if (!view.gl)
 			append(stage, element('div', 'fallback', t('3D preview is not available in this browser. The list still works.')));
 		let format = data.format;
 		const items = [];
+		let closed = false;
+		let rowObserver = null;
 
 		const refresh = () => {
 			const selected = data.meshes.filter(mesh => mesh.selected);
@@ -885,9 +1111,15 @@ function open(data) {
 			downloadButton.textContent = selected.length ? t('Download {n}', { n: selected.length }) : t('Download');
 			downloadButton.disabled = !selected.length;
 			for (const [index, item] of items.entries()) {
-				item.checkbox.checked = data.meshes[index].selected;
-				item.row.classList.toggle('off', !data.meshes[index].selected);
+				const checked = data.meshes[index].selected;
+				item.checkbox.checked = checked;
+				item.row.classList.toggle('off', !checked);
 				item.row.classList.toggle('hover', index === view.hover);
+				// A row's picture shows its state: repaint it when the mesh was just (un)checked
+				if (item.selected !== checked) {
+					item.selected = checked;
+					wantThumbnail(index, item.visible || !rowObserver);
+				}
 			}
 			for (const button of formatButtons)
 				button.classList.toggle('on', button.dataset.value === format);
@@ -909,40 +1141,91 @@ function open(data) {
 			refresh();
 		};
 
-		// Rendered thumbnails are drawn a few at a time, for the rows that are (nearly) on screen
-		const queue = new Set();
-		let pumping = false;
-		const pump = () => {
-			pumping = false;
-			if (view.disposed)
+		// Thumbnails are drawn a few at a time (an 8 ms slice per frame keeps scrolling smooth), in row order, first for
+		// the rows on screen and then for the rest; a changed mesh is drawn again with its newest material and state.
+		const queue = [];
+		let pumping = false, pumpFrame = 0;
+		const paint = (index, render) => {
+			const item = items[index], entry = view.meshes[index];
+			if (!item || !entry)
 				return;
-			const start = performance.now();
-			for (const index of queue) {
-				queue.delete(index);
-				items[index].rendered = true;
-				drawThumbnail(items[index].thumb, view, view.meshes[index], true);
-				if (performance.now() - start > 8)
-					break;
-			}
-			if (queue.size && !pumping) {
-				pumping = true;
-				native.requestAnimationFrame(pump);
-			}
+			const signature = `${entry.version}:${entry.source.selected ? 1 : 0}:${render ? 1 : 0}`;
+			if (item.signature === signature)
+				return;
+			item.signature = signature;
+			item.rendered = drawThumbnail(item.thumb, view, entry, render) === 'render';
+			if (window.__WEBGLRIPPER_TEST__ && window.__WEBGLRIPPER_TEST__.preview)
+				window.__WEBGLRIPPER_TEST__.preview.pictures++;
 		};
-		const wantThumbnail = (index) => {
-			queue.add(index);
-			if (!pumping) {
-				pumping = true;
-				native.requestAnimationFrame(pump);
-			}
+		const schedule = () => {
+			if (pumping || view.disposed || closed)
+				return;
+			pumping = true;
+			const start = () => {
+				pumpFrame = 0;
+				if (view.disposed || closed) {
+					pumping = false;
+					return;
+				}
+				// An 8 ms slice per frame: a batch of meshes is drawn in each frame, so a long list fills in over a few
+				// frames without one slow mesh holding up a whole frame
+				const begin = performance.now();
+				while (queue.length && performance.now() - begin < 8) {
+					const job = queue.shift();
+					paint(job.index, job.render);
+				}
+				if (queue.length)
+					pumpFrame = native.requestAnimationFrame(start);
+				else
+					pumping = false;
+			};
+			pumpFrame = native.requestAnimationFrame(start);
 		};
-		const rowObserver = view.gl && window.IntersectionObserver ? new IntersectionObserver((entries) => {
+		const stopPump = () => {
+			if (pumpFrame) {
+				native.cancelAnimationFrame(pumpFrame);
+				pumpFrame = 0;
+			}
+			pumping = false;
+			queue.length = 0;
+		};
+		const wantThumbnail = (index, render = true) => {
+			const item = items[index], entry = view.meshes[index];
+			if (!item || !entry || view.disposed || closed)
+				return;
+			// One job per row: a newer request replaces the older one instead of piling up
+			for (const job of queue) {
+				if (job.index === index) {
+					job.render = render;
+					return;
+				}
+			}
+			queue.push({ index, render });
+			schedule();
+		};
+		// Puts the rows on screen first in the queue (they are the ones the user is looking at)
+		const prioritize = () => {
+			if (!queue.length)
+				return;
+			const visible = new Set();
+			for (const item of items)
+				if (item.visible)
+					visible.add(Number(item.row.dataset.index));
+			queue.sort((a, b) => (visible.has(a.index) ? 0 : 1) - (visible.has(b.index) ? 0 : 1));
+		};
+		rowObserver = view.gl && window.IntersectionObserver ? new IntersectionObserver((entries) => {
 			for (const entry of entries) {
-				if (!entry.isIntersecting)
+				const item = items[Number(entry.target.dataset.index)];
+				if (!item)
 					continue;
-				rowObserver.unobserve(entry.target);
-				wantThumbnail(Number(entry.target.dataset.index));
+				item.visible = entry.isIntersecting;
+				// Rows on screen are rendered for real; off-screen rows get their cheap texture picture and are
+				// rendered when they scroll into view
+				if (item.visible)
+					wantThumbnail(Number(entry.target.dataset.index), true);
 			}
+			prioritize();
+			schedule();
 		}, { root: list, rootMargin: '200px 0px' }) : null;
 
 		for (const [index, mesh] of data.meshes.entries()) {
@@ -960,7 +1243,7 @@ function open(data) {
 			append(text, name, element('div', 'info', describeMesh(mesh, view.meshes[index])));
 			append(row, checkbox, thumb, text);
 			append(list, row);
-			items.push({ row, checkbox, thumb, rendered: false });
+			items.push({ row, checkbox, thumb, rendered: false, visible: rowObserver === null, signature: '', selected: mesh.selected });
 			drawThumbnail(thumb, view, view.meshes[index], false);
 			if (rowObserver)
 				rowObserver.observe(row);
@@ -975,11 +1258,24 @@ function open(data) {
 			row.addEventListener('mouseleave', () => setHover(-1));
 		}
 		view.onTexture = (entry) => {
-			if (items[entry.index].rendered)
-				wantThumbnail(entry.index);
-			else
-				drawThumbnail(items[entry.index].thumb, view, entry, false);
+			if (view.disposed || closed)
+				return;
+			// This texture is now on the mesh: a row on screen is drawn again as a rendered picture, an off-screen one
+			// gets its bitmap (cheap) until it scrolls into view
+			const item = items[entry.index];
+			if (item)
+				wantThumbnail(entry.index, item.visible);
 		};
+		if (window.__WEBGLRIPPER_TEST__) {
+			// The shadow root is closed; these let a test read the rows as a user sees them
+			window.__WEBGLRIPPER_TEST__.rows = items;
+			window.__WEBGLRIPPER_TEST__.rowState = () => items.map((item, index) => ({
+				index, width: item.thumb.width, checked: item.checkbox.checked, off: item.row.classList.contains('off'),
+				rendered: item.rendered, signature: item.signature, selected: data.meshes[index].selected
+			}));
+			window.__WEBGLRIPPER_TEST__.close = () => close(null);
+			window.__WEBGLRIPPER_TEST__.scrollList = (top) => { list.scrollTop = top; };
+		}
 
 		allButton.addEventListener('click', () => { data.meshes.forEach(m => { m.selected = true; }); refresh(); });
 		noneButton.addEventListener('click', () => { data.meshes.forEach(m => { m.selected = false; }); refresh(); });
@@ -1090,17 +1386,18 @@ function open(data) {
 		};
 		apply(native.addEventListener, window, ['keydown', onKey, true]);
 
-		let closed = false;
 		const close = (result) => {
 			if (closed)
 				return;
 			closed = true;
 			apply(native.removeEventListener, window, ['keydown', onKey, true]);
+			stopPump();
 			if (observer)
 				observer.disconnect();
 			if (rowObserver)
 				rowObserver.disconnect();
 			native.clearTimeout(hoverTimer);
+			view.onTexture = null;
 			if (openView === view)
 				openView = null;
 			view.dispose();
@@ -1120,17 +1417,20 @@ function open(data) {
 	});
 }
 
-/* Maps read while the preview is open (normal, roughness, metalness): the engine hands them over mesh by mesh. */
+/* Maps read while the preview is open (normal, roughness, metalness): the engine hands them over mesh by mesh.
+ * The mesh gets a new version, so a picture drawn with the older material is replaced by one with the newer. */
 function update(index, mesh) {
 	const view = openView;
-	const entry = view && view.gl && view.meshes[index];
+	const entry = view && view.gl && !view.disposed && view.meshes[index];
 	if (!entry || !mesh)
 		return;
 	for (const key of ['normalTexture', 'roughnessTexture', 'metalnessTexture', 'roughness', 'metalness']) {
 		if (mesh[key] !== undefined)
 			entry.source[key] = mesh[key];
 	}
-	entry.loading = Promise.resolve(entry.loading).then(() => view.loadMaps(entry));
+	entry.version++;
+	// Loads run one after another: an older material handed over later can't overtake a newer one
+	entry.loading = Promise.resolve(entry.loading).then(() => view.loadMaps(entry)).catch(() => {});
 }
 
 /* Small rendered pictures of meshes (the popup lists what was saved): data: URLs, in the order given. */
@@ -1139,18 +1439,20 @@ async function thumbnails(meshes, flipV, size = 64) {
 		return [];
 	const canvas = element('canvas');
 	canvas.width = canvas.height = 1;
-	const view = new View(canvas, { meshes, flipV, textureLimit: 256 });
+	const view = new View(canvas, { meshes, flipV, textureLimit: 256, immediateUpload: true });
 	try {
 		if (!view.gl)
 			return [];
 		await Promise.all(view.meshes.map(entry => entry.loading));
+		if (view.disposed)
+			return [];
 		const out = element('canvas');
 		out.width = out.height = size;
 		const context = out.getContext('2d');
 		if (!context)
 			return [];
 		return view.meshes.map((entry, index) => {
-			const rendered = view.thumbnailCanvas(index, size);
+			const rendered = view.thumbnailCanvas(index, size, true);
 			if (!rendered)
 				return null;
 			context.clearRect(0, 0, size, size);

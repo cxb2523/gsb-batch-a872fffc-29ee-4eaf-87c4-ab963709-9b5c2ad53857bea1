@@ -436,6 +436,8 @@ async function main() {
 	const server = await serve();
 	const base = `http://127.0.0.1:${server.address().port}`;
 	const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'webglripper-profile-'));
+	// Chrome 158 refuses remote debugging unless the data directory already exists
+	fs.mkdirSync(profile, { recursive: true });
 	const args = [
 		`--user-data-dir=${profile}`,
 		'--remote-debugging-pipe',

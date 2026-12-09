@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **A big scene made the preview slow.** Its list drew one mesh picture per frame in a single burst of uploads, so
+  thumbnails arrived late and scrolling stuttered. Pictures are now drawn in 8 ms slices, a screenful first, texture
+  decodes and uploads run a couple at a time on animation frames, and the base color of every mesh is decoded before
+  the other maps. Every row gets a picture within a few seconds of opening.
+- **The preview leaked memory.** Closing it dropped the WebGL context but left its textures, bitmaps and encoded
+  blobs referenced, so memory never returned to where it was and repeated open/close cycles kept growing. Everything
+  the preview allocated is now released on close, replaced textures of a changed material are freed as soon as no
+  mesh shows them, and a decode still in flight when the preview closes writes nothing and releases its bitmaps.
+- **Rows could show stale pictures.** A row kept its old thumbnail after the mesh was unchecked (the picture was
+  only dimmed by CSS), and a material that arrived late could replace one that arrived after it. Rows are now redrawn
+  with their current selection state, and a texture is only accepted if the mesh still refers to it, so the newest
+  material always wins.
+
 ## 1.3.2
 
 ### Changed

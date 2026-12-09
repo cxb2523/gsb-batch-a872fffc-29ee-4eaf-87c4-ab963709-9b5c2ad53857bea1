@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<title>WebGL Ripper preview stress scene</title>
+	<!-- A scene with many meshes and textures, used to check the preview list: thumbnails timing, frame budget,
+	     selection state, materials that arrive late and resources after closing. The engine and viewer are loaded
+	     as the extension loads them; window.preview drives the overlay directly (the camera is locked to a view
+	     matrix, so the render layer is captured exactly as on a page). -->
+	<script>
+		window.__WEBGLRIPPER_TEST__ = {
+			downloads: [],
+			onDownload(name, blob) { this.downloads.push({ name, blob }); }
+		};
+		// Lets the test hold a texture read until it wants it, and observe the preview's own bookkeeping
+		window.previewTest = { holds: new Map(), lateIndex: -1, lateBlob: null };
+	</script>
+	<script src="../webglripper.js"></script>
+	<script src="../viewer.js"></script>
+	<style>
+		html, body { margin: 0; height: 100%; }
+	</style>
+</head>
+<body>
+	<canvas id="c" width="320" height="240"></canvas>
+	<script>
+	'use strict';
+	const params = new URLSearchParams(location.search);
+	const MESHES = +(params.get('meshes') || 60);
+	const SIZE = +(params.get('size') || 64);
+	const gl = document.getElementById('c').getContext('webgl2');
+
+	// One small animated scene so the engine has a live context (it is not needed for the preview itself)
+	const flat = gl.createProgram();
+	for (const [type, src] of [[gl.VERTEX_SHADER, '#version 300 es\nvoid main() { gl_Position = vec4(0.0, 0.0, 0.0, 1.0); gl_PointSize = 1.0; }'],
+		[gl.FRAGMENT_SHADER, '#version 300 es\nprecision mediump float; out vec4 o; void main() { o = vec4(0.2, 0.4, 0.8, 1.0); }']]) {
+		const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(flat, s);
+	}
+	gl.linkProgram(flat);
+	function frame() {
+		gl.viewport(0, 0, 320, 240);
+		gl.clearColor(0.1, 0.1, 0.12, 1);
+		gl.clear(gl.COLOR_BUFFER_BIT);
+		gl.useProgram(flat);
+		gl.drawArrays(gl.POINTS, 0, 1);
+		requestAnimationFrame(frame);
+	}
+	requestAnimationFrame(frame);
+
+	/* A colored PNG, as the engine produces them; `shade` makes every picture different so a stale one is visible. */
+	window.makeTexture = (shade, width = SIZE, height = SIZE) => {
+		const canvas = document.createElement('canvas');
+		canvas.width = width;
+		canvas.height = height;
+		const context = canvas.getContext('2d');
+		context.fillStyle = `rgb(${shade & 255}, ${(shade * 3) & 255}, ${(shade * 7) & 255})`;
+		context.fillRect(0, 0, width, height);
+		context.fillStyle = 'rgba(255, 255, 255, 0.85)';
+		context.fillRect(width / 4, height / 4, width / 2, height / 2);
+		return new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+	};
+
+	/* Makes decoding of one texture wait, so the test can hand over a newer material while an older one is still in
+	 * the decoder (what a big PNG does by itself on a slow page). */
+	const realCreateImageBitmap = window.createImageBitmap.bind(window);
+	const slowBlobs = new Set();
+	/* Temporary: hand decoding of a chosen texture over to the test's own copy, slowed down. */	window.slowDecode = (blob) => slowBlobs.add(blob);
+	window.createImageBitmap = (source, options) => {
+		const wait = source instanceof Blob && slowBlobs.has(source) ? 900 : 0;
+		return new Promise((resolve, reject) => setTimeout(() => realCreateImageBitmap(source, options).then(resolve, reject), wait));
+	};
+
+	/* Tilted quads, each with its own texture: a box of N meshes, so every row has something to draw. */
+	window.makeMeshes = async (count, shadeBase = 0, withTexture = true) => {
+		const meshes = [];
+		for (let i = 0; i < count; i++) {
+			const positions = [], normals = [], uvs = [], triangles = [];
+			const size = 1 + (i % 3) * 0.15, x = (i % 10) * 1.6 - 7, z = Math.floor(i / 10) * 1.6 - 5, y = (i % 5) * 0.2;
+			for (const [u, v] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+				positions.push(x + u * size, y + 0.4 + v * size, z);
+				normals.push(0, 0.6, 0.8);
+				uvs.push(u, v);
+			}
+			triangles.push(0, 1, 2, 0, 2, 3);
+			const mesh = {
+				name: `Mesh ${i}`, positions: new Float32Array(positions), normals: new Float32Array(normals),
+				uvs: new Float32Array(uvs), triangles: new Uint32Array(triangles), vertexCount: 4, triangleCount: 2,
+				color: [0.8, 0.5, 0.2, 1], selected: !(i % 6 === 5), picked: false, background: false,
+				texture: null, textureWidth: SIZE, textureHeight: SIZE,
+				normalTexture: null, roughnessTexture: null, metalnessTexture: null, roughness: null, metalness: null
+			};
+			if (withTexture && i % 3 !== 2)
+				mesh.texture = await makeTexture(shadeBase + i * 5);
+			meshes.push(mesh);
+		}
+		return meshes;
+	};
+
+	window.makeData = async (count = MESHES, shadeBase = 0) => ({
+		title: 'preview.test', format: 'glb', compact: false, flipV: false, meshes: await makeMeshes(count, shadeBase)
+	});
+
+	/* The engine only keeps a frozen API object; the test reaches the preview's exported functions through it. */
+	window.engineViewer = window[Symbol.for('webglripper.engine')];
+	window.openPreview = (data) => window.engineViewer.viewer('open')(data);
+	window.ready = true;
+	</script>
+</body>
+</html>
