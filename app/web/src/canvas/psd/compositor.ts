@@ -220,8 +220,13 @@ async function decoded(r: PsdRender, a: Asset) {
     hit = pixels.get(k);
   if (hit) return hit;
   const v = await r.load(a.name);
+  // A superseded or aborted render must never repopulate the cache after releasePsdAssets(),
+  // otherwise discarded frames leak their decoded pixels until the LRU budget trims them.
   r.signal?.throwIfAborted();
   if (v.width < 1 || v.height < 1 || v.width * v.height * 4 !== v.data.length) throw Error('PSD 代理圖尺寸無效');
+  // Two queued renders can decode the same asset concurrently; keep only the first copy.
+  const raced = pixels.get(k);
+  if (raced) return raced;
   pixels.put(k, v, v.data.byteLength);
   pixels.trim();
   return v;
@@ -475,6 +480,12 @@ class Gpu implements Engine<WebGLTexture> {
     return (
       this.cache.get(key) ??
       decoded(r, a).then((v) => {
+        // The job may have been superseded while the proxy was decoding, or the context can be
+        // lost in the same window. Do not touch the cache with a texture bound to a dead context.
+        r.signal?.throwIfAborted();
+        if (this.gl.isContextLost()) throw Error('PSD WebGL 內容已遺失');
+        const raced = this.cache.get(key);
+        if (raced) return raced;
         const tex = this.texture(v.width, v.height, v.data);
         this.cache.put(key, tex, v.data.byteLength);
         return tex;

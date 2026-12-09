@@ -137,6 +137,21 @@ function pixels(name: string) {
   return { width: name === 'n.png' ? 1 : name === 'k.png' ? 2 : 3, height: name === 'k.png' ? 1 : 2, data: a };
 }
 const assets = Object.fromEntries(Object.keys(tex).map((k) => [k, pixels(k)]));
+async function makePngs() {
+  return page.evaluate(
+    ({ assets }) =>
+      Object.fromEntries(
+        Object.entries(assets).map(([key, v]) => {
+          const c = document.createElement('canvas');
+          c.width = v.width;
+          c.height = v.height;
+          c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(v.data), v.width, v.height), 0, 0);
+          return [key, c.toDataURL().split(',')[1]];
+        }),
+      ),
+    { assets },
+  );
+}
 async function compare(cases: { name: string; layers: PsdLayerNode[]; ruby?: string }[]) {
   return page.evaluate(
     async ({ cases, assets }) => {
@@ -404,19 +419,7 @@ describe('real Chromium PSD compositor', () => {
       patches.push(state);
       return route.fulfill({ json: { state, version_id: version } });
     });
-    const pngs = await page.evaluate(
-      ({ assets }) =>
-        Object.fromEntries(
-          Object.entries(assets).map(([key, v]) => {
-            const c = document.createElement('canvas');
-            c.width = v.width;
-            c.height = v.height;
-            c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(v.data), v.width, v.height), 0, 0);
-            return [key, c.toDataURL().split(',')[1]];
-          }),
-        ),
-      { assets },
-    );
+    const pngs = await makePngs();
     await page.route('**/psd-assets/**', (route) =>
       route.fulfill({
         contentType: 'image/png',
@@ -513,5 +516,135 @@ describe('real Chromium PSD compositor', () => {
     await request.fulfill({ status: 409, json: { reason: '版本已變更' } });
     await page.waitForFunction(() => window.psd.doc?.updatedAt === 'c');
     expect(remote.overrides).toEqual({ b: { opacity: 0.9 }, s: { visible: false, fillOpacity: 0.4 } });
+  });
+  it('stops an aborted render before its strips finish and a later render still produces exact pixels', async () => {
+    const result = await page.evaluate(async (bytes) => {
+      const r = (signal?: AbortSignal, delay = 0) => ({
+        width: 3,
+        height: 2,
+        namespace: 'abort',
+        layers: [
+          {
+            id: 'b',
+            name: 'b',
+            kind: 'pixel' as const,
+            visible: true,
+            opacity: 1,
+            fillOpacity: 1,
+            blendMode: 'normal',
+            transparencyShapesLayer: true,
+            blendClippedElements: true,
+            clipping: false,
+            bbox: { left: 0, top: 0, right: 3, bottom: 2 },
+            assets: { original: 'b.png', proxy: 'b.png', thumbnail: 'b.png' },
+          },
+        ],
+        signal,
+        load: async () => {
+          await new Promise((resolve) => setTimeout(resolve, delay));
+          return { width: 3, height: 2, data: new Uint8Array(bytes) };
+        },
+      });
+      const cancelled = new AbortController();
+      const aborted = window.psd
+        .renderPsd(r(cancelled.signal, 30))
+        .then(() => 'resolved')
+        .catch((e) => (e?.name === 'AbortError' ? 'aborted' : `other:${String(e)}`));
+      cancelled.abort();
+      const outcome = await aborted;
+      const next = await window.psd.renderPsd(r(), { raw: true });
+      return { outcome, bytes: [...next.data!], engine: next.engine };
+    }, tex['b.png']);
+    expect(result.outcome).toBe('aborted');
+    expect(result.engine).toBe('webgl2');
+    expect(result.bytes).toEqual([...tex['b.png']]);
+  });
+  it('never writes a superseded generation back while scrubbing; the final frame matches an independent reference', async () => {
+    await page.reload();
+    await page.waitForFunction(() => !!window.psd);
+    const state0 = initialPsdState(manifest);
+    await page.route('**/api/works/*/items/*/psd', (route) =>
+      route.fulfill({ json: { version_id: version, manifest, state: state0 } }),
+    );
+    await page.route('**/api/works/*/items/*/psd/state', (route) =>
+      route.fulfill({ json: { state: route.request().postDataJSON(), version_id: version } }),
+    );
+    // Gate proxy fetches from page code: gen 1 stays parked in its asset load while trailing edits
+    // abort it. Releasing must only let the latest generation produce the visible frame.
+    await page.addInitScript(() => {
+      window.__psdGate = { released: false, waiters: [] as (() => void)[] };
+      window.__psdGate.wait = () =>
+        new Promise<void>((resolve) => {
+          if (window.__psdGate.released) resolve();
+          else window.__psdGate.waiters.push(resolve);
+        });
+      window.__psdGate.releaseAll = () => {
+        window.__psdGate.released = true;
+        for (const resolve of window.__psdGate.waiters.splice(0)) resolve();
+      };
+    });
+    await page.reload();
+    await page.waitForFunction(() => !!window.psd && !!window.__psdGate);
+    const pngs = await makePngs();
+    await page.route('**/psd-assets/**', async (route) => {
+      await page.evaluate(() => window.__psdGate.wait());
+      const name = route.request().url().split('/').at(-1)!;
+      return route.fulfill({ contentType: 'image/png', body: Buffer.from(pngs[name], 'base64') });
+    });
+    await page.evaluate(([w, i, v]) => window.psd.bind(w, i, v), [work, item, version]);
+    await page.waitForFunction(() => !!window.psd.doc?.manifest);
+    await page.evaluate(() => {
+      const { state: s, doc } = window.psd;
+      s.setLayerOpacity(doc!, 'b', 0.2); // gen 1: parked on the gated proxy fetch
+    });
+    // Confirm the first frame has not been published while its proxies are blocked.
+    expect(await page.evaluate(() => window.psd.doc!.frameRevision)).toBe(0);
+    await page.evaluate(() => {
+      const { state: s, doc } = window.psd;
+      for (const opacity of [0.4, 0.6, 0.8, 1]) s.setLayerOpacity(doc!, 'b', opacity);
+      s.toggleLayerVisibility(doc!, 's');
+    });
+    await page.evaluate(() => window.__psdGate.releaseAll());
+    await page.waitForFunction(
+      () =>
+        !!window.psd.doc!.canvas &&
+        window.psd.doc!.state.overrides.b?.opacity === 1 &&
+        !window.psd.doc!.layers[1].visible,
+    );
+    const frame = await page.evaluate(() => {
+      const c = window.psd.doc!.canvas!;
+      return [...c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data];
+    });
+    // Independent reference rendered through the same canvas readback path (GL blit -> 2D canvas),
+    // so the assertion targets the chosen generation's layers rather than readback rounding.
+    const reference = await page.evaluate(async (bytes) => {
+      const out = await window.psd.renderPsd({
+        width: 3,
+        height: 2,
+        namespace: 'reference',
+        layers: [
+          {
+            id: 'b',
+            name: 'b',
+            kind: 'pixel',
+            visible: true,
+            opacity: 1,
+            fillOpacity: 1,
+            blendMode: 'normal',
+            transparencyShapesLayer: true,
+            blendClippedElements: true,
+            clipping: false,
+            bbox: { left: 0, top: 0, right: 3, bottom: 2 },
+            assets: { original: 'b.png', proxy: 'b.png', thumbnail: 'b.png' },
+          },
+        ],
+        load: async () => ({ width: 3, height: 2, data: new Uint8Array(bytes) }),
+      });
+      const c = out.canvas!;
+      return [...c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data];
+    }, tex['b.png']);
+    expect(delta(frame, reference)).toBe(0);
+    // Only the trailing generation ever published; every superseded frame was dropped.
+    expect(await page.evaluate(() => window.psd.doc!.frameRevision)).toBe(1);
   });
 });

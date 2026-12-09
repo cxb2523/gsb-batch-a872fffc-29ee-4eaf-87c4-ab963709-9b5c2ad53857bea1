@@ -243,10 +243,17 @@ class Entry {
     const d = { ...this.doc, ...p };
     d.layers = effective(d);
     this.generation++;
-    if (!needsCanvas(d)) {
-      if (this.raf !== undefined) cancelAnimationFrame(this.raf);
+    if (needsCanvas(d)) {
+      // A newer edit supersedes the in-flight frame. Abort it now so an abandoned composite can
+      // neither write its stale canvas back over the current state nor keep decoding proxies/
+      // allocating textures until it drains the serial render queue.
+      this.controller?.abort();
+    } else if (this.raf !== undefined) {
+      cancelAnimationFrame(this.raf);
       this.raf = undefined;
       this.controller?.abort();
+    }
+    if (!needsCanvas(d)) {
       d.canvas = null;
       releasePsdAssets(key(d));
     }
@@ -292,7 +299,7 @@ class Entry {
       gen = this.generation,
       controller = new AbortController();
     this.controller = controller;
-    this.drawing = renderPsd({
+    const promise = renderPsd({
       width: m.width,
       height: m.height,
       layers: d.layers,
@@ -308,25 +315,30 @@ class Entry {
     })
       .then(
         (r) => {
-          if (!controller.signal.aborted && needsCanvas(this.doc)) {
+          // Only the latest requested composite may touch the visible canvas. A frame that
+          // survived its abort (e.g. resolved between checks) is dropped instead of written back.
+          if (!controller.signal.aborted && gen === this.generation && needsCanvas(this.doc)) {
             this.rendered = gen;
             this.set({ canvas: r.canvas!, frameRevision: this.doc.frameRevision + 1 });
           }
           return r.canvas ?? null;
         },
         (e) => {
-          if (controller.signal.aborted) return null;
+          if (controller.signal.aborted || gen !== this.generation) return null;
           this.rendered = gen;
           this.set({ error: message(e) });
           throw e;
         },
       )
       .finally(() => {
-        this.drawing = undefined;
-        this.controller = undefined;
+        // Only clear bookkeeping that still belongs to this frame; a superseding draw may own it now.
+        if (this.controller === controller) this.controller = undefined;
+        if (this.drawing === promise) this.drawing = undefined;
+        // Let the trailing (current) generation start even if this draw was superseded.
         this.schedule();
       });
-    return this.drawing;
+    this.drawing = promise;
+    return promise;
   }
   async capture() {
     await this.load();
