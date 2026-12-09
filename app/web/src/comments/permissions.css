@@ -1,0 +1,241 @@
+.comment-bubble.asking {
+  border: 2px solid var(--warn);
+  animation:
+    bubble-pop 220ms cubic-bezier(0.2, 1.4, 0.4, 1),
+    asking-pulse 1.2s ease-in-out infinite;
+}
+.permission-mark {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--warn);
+  color: #2b1a00;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 0 0 2px var(--bubble-bg);
+}
+.permission-stack {
+  z-index: 5;
+  pointer-events: none;
+}
+.permission-card {
+  padding: 16px;
+  border: 1.5px solid var(--warn);
+  border-radius: var(--radius-pop);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  gap: 12px;
+  pointer-events: auto;
+  animation: pop var(--panel-time) ease-out;
+  transform-origin: center;
+}
+.permission-session,
+.permission-heading,
+.permission-options,
+.permission-option {
+  display: flex;
+  align-items: center;
+}
+.permission-session {
+  gap: 7px;
+  min-width: 0;
+  color: var(--text-soft);
+  font-size: 13px;
+}
+.permission-session > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.permission-heading {
+  justify-content: space-between;
+  gap: 8px;
+}
+.permission-heading h2 {
+  min-width: 0;
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 19px;
+  line-height: 1.35;
+}
+.permission-heading small {
+  flex: none;
+  font-size: 12px;
+}
+.permission-detail {
+  display: -webkit-box;
+  overflow: hidden;
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  background: var(--hover);
+  color: var(--text);
+  font:
+    13px/1.5 ui-monospace,
+    monospace;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.permission-card:has(.permission-input-wrap) {
+  grid-auto-rows: max-content;
+}
+.permission-input-wrap {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 38px;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  color: var(--text-strong);
+}
+.permission-input-wrap:focus-within {
+  border-color: var(--accent);
+}
+.permission-input-wrap input {
+  min-width: 0;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.permission-input-wrap > button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  color: var(--text-soft);
+}
+.permission-input-wrap > button:hover,
+.permission-input-wrap > button:focus-visible {
+  color: var(--text-strong);
+}
+.permission-options {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.permission-options.vertical {
+  align-items: stretch;
+  flex-flow: column nowrap;
+  min-height: 36px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.permission-option {
+  min-height: 38px;
+  justify-content: center;
+  gap: 6px;
+  flex: 1;
+  min-width: fit-content;
+  padding: 0 12px;
+  border-radius: var(--radius-pill);
+  font-size: 15px;
+}
+.permission-options.vertical .permission-option {
+  flex: none;
+}
+.permission-option.allow,
+.permission-option.choice {
+  background: var(--accent);
+  color: var(--mark-text);
+}
+.permission-option.always {
+  border: 1px solid var(--line);
+  color: var(--text);
+}
+.permission-option.deny {
+  border: 1px solid var(--danger);
+  color: var(--danger);
+}
+.permission-option:focus-visible {
+  outline: 2px solid var(--text-strong);
+  outline-offset: 2px;
+}
+.permission-options.vertical .permission-option:focus-visible {
+  /* Keep the focus ring inside the scrollport at its first and last rows. */
+  outline-offset: -3px;
+}
+.permission-error {
+  color: var(--danger);
+  font-size: 13px;
+}
+.permission-alert {
+  position: absolute;
+  z-index: 8;
+  top: 12px;
+  transform: translateX(-50%);
+  border-color: var(--warn);
+  border-radius: var(--radius-pill);
+  animation: pop var(--panel-time) ease-out;
+}
+.permission-alert button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.asking-mark {
+  color: var(--warn);
+  font-size: 13px;
+  line-height: 1;
+}
+.warn-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+.badge-unread {
+  right: 12px;
+}
+.thread-status.asking-status {
+  color: var(--warn);
+}
+.permission-result {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text-faint);
+  font-size: 13px;
+}
+.permission-result span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@keyframes asking-pulse {
+  0%,
+  100% {
+    border-color: rgba(255, 181, 71, 0.35);
+  }
+  50% {
+    border-color: var(--warn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .comment-bubble.asking,
+  .permission-card,
+  .permission-alert {
+    animation: none;
+  }
+}

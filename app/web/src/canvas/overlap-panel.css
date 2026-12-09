@@ -1,0 +1,12 @@
+.overlap-layer-panel {
+  --psd-row: 39px;
+  --psd-list: 310px;
+}
+.overlap-layer-panel .psd-row {
+  position: relative;
+  margin-bottom: 1px;
+}
+.overlap-layer-panel .psd-row input.psd-comp-rename {
+  min-width: 0;
+  flex: 1;
+}

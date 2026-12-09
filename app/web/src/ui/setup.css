@@ -1,0 +1,129 @@
+.setup-page {
+  display: grid;
+  place-items: center;
+  overflow: auto;
+  padding: 20px;
+  background: radial-gradient(ellipse at 48% 38%, #1e2c44, var(--canvas-bg) 73%);
+}
+.setup-card {
+  width: min(460px, calc(var(--ui-vw, 100vw) - 32px));
+  margin: auto;
+  border: 1px solid var(--line-bright);
+  border-radius: var(--radius-pop);
+  background: var(--glass);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--shadow-pop);
+  padding: 24px;
+}
+.setup-eyebrow {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  color: var(--text-faint);
+}
+.setup-card h1 {
+  margin: 0 0 6px;
+  font-size: 21px;
+  color: var(--text-strong);
+}
+.setup-card > p,
+.folder-field p {
+  color: var(--text-soft);
+  font-size: 14px;
+  margin: 0;
+}
+.folder-field {
+  margin-top: 22px;
+}
+.folder-field label {
+  display: block;
+  font-size: 15px;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+.folder-input {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+.folder-input-box {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0 10px;
+  background: rgba(0, 0, 0, 0.28);
+}
+.folder-input-box:focus-within {
+  border-color: var(--accent);
+}
+.folder-input-box svg {
+  color: var(--text-faint);
+  flex: none;
+}
+.folder-input input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  padding: 8px 0;
+  background: transparent;
+  font-family: var(--font-family);
+  font-size: 14px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.folder-input input::placeholder {
+  color: var(--text-faint);
+}
+.folder-input button,
+.setup-start {
+  border: 1px solid var(--line-bright);
+  border-radius: 8px;
+  padding: 6px 12px;
+  background: var(--hover);
+  white-space: nowrap;
+}
+.folder-suggestion {
+  display: block;
+  max-width: 100%;
+  margin-top: 6px;
+  padding: 2px 0;
+  font-size: 12.5px;
+  color: var(--accent);
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.folder-suggestion:hover:enabled {
+  text-decoration: underline;
+}
+.folder-field [role='status'],
+.setup-card .setup-error {
+  color: var(--red);
+  font-size: 13px;
+}
+.setup-card footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 22px;
+}
+.setup-start {
+  background: var(--accent);
+  color: var(--mark-text);
+  font-weight: 700;
+}
+.folder-env-note {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius-control);
+  background: rgba(255, 181, 71, 0.1);
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.5;
+}

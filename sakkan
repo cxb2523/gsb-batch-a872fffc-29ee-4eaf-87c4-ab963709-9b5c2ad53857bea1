@@ -1,0 +1,48 @@
+#!/bin/sh
+set -eu
+
+case "$0" in
+  */*) SCRIPT_DIR="${0%/*}" ;;
+  *) SCRIPT_DIR="." ;;
+esac
+[ -n "$SCRIPT_DIR" ] || SCRIPT_DIR="/"
+DIR="$(CDPATH= cd -- "$SCRIPT_DIR" && pwd)"
+ENTRY="$DIR/app/server/dist/index.js"
+
+if [ -f "$DIR/runtime/bin/node" ] && [ -x "$DIR/runtime/bin/node" ]; then
+  NODE_BIN="$DIR/runtime/bin/node"
+elif [ -f "$DIR/runtime/node" ] && [ -x "$DIR/runtime/node" ]; then
+  NODE_BIN="$DIR/runtime/node"
+elif command -v node >/dev/null 2>&1; then
+  NODE_BIN="node"
+else
+  echo "找不到 Node.js，Sakkan 需要 Node.js 22.13 以上版本。" >&2
+  exit 1
+fi
+
+NODE_VER="$("$NODE_BIN" -p 'process.versions.node' 2>/dev/null || true)"
+NODE_MAJOR="${NODE_VER%%.*}"
+NODE_REST="${NODE_VER#*.}"
+if [ "$NODE_REST" = "$NODE_VER" ]; then
+  NODE_MINOR=0
+else
+  NODE_MINOR="${NODE_REST%%.*}"
+fi
+case "$NODE_MAJOR" in
+  ''|*[!0-9]*) NODE_MAJOR=0 ;;
+esac
+case "$NODE_MINOR" in
+  ''|*[!0-9]*) NODE_MINOR=0 ;;
+esac
+if [ "$NODE_MAJOR" -lt 22 ] || { [ "$NODE_MAJOR" -eq 22 ] && [ "$NODE_MINOR" -lt 13 ]; }; then
+  echo "目前的 Node.js 版本（${NODE_VER:-未知}）過舊，Sakkan 需要 Node.js 22.13 以上版本。" >&2
+  exit 1
+fi
+
+if [ ! -f "$ENTRY" ]; then
+  echo "找不到編譯後的伺服器檔案（app/server/dist/index.js）。" >&2
+  echo "請先在 app/ 目錄執行 pnpm install && pnpm build" >&2
+  exit 1
+fi
+
+exec "$NODE_BIN" --disable-warning=ExperimentalWarning "$ENTRY" "$@"

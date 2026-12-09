@@ -1,0 +1,37 @@
+# Only the software goes into git. Planning, design notes, task sheets and
+# verification material stay on the local disk.
+/plan.md
+/ARCHITECTURE.md
+/DESIGN.md
+/DEVLOG.md
+/ROADMAP.md
+/HANDOFF.md
+/需求.md
+/research/
+/開發說明.md
+/tasks/
+/design/
+/app/web/scripts/
+
+# dependencies and builds
+node_modules/
+dist/
+/dist-portable/
+*.tsbuildinfo
+
+# runtime data (works, database, thumbnails, token)
+data/
+/config.json
+SakkanWorks/
+
+# local screenshots made during verification
+app/web/screenshots/
+
+# OS / editor
+Thumbs.db
+.DS_Store
+.vscode/
+.idea/
+
+# local launchers for this machine (working folder is the parent folder for now)
+/Start-Sakkan*.cmd

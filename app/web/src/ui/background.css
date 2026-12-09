@@ -1,0 +1,125 @@
+.backdrop,
+.back-frame,
+.back-art {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.backdrop,
+.back-frame {
+  overflow: hidden;
+}
+.back-frame {
+  background: var(--canvas-bg);
+}
+.back-frame.incoming {
+  animation: arrive var(--fade-time) ease-in-out;
+}
+.back-art,
+.preview {
+  background-size: cover;
+  background-position: center;
+}
+.garden {
+  background-image: url('/backgrounds/garden-7.webp');
+  background-position: left bottom;
+}
+.view-controls {
+  position: absolute;
+  z-index: 4;
+  right: 12px;
+  top: 12px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.background-control {
+  position: relative;
+}
+.background-button {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--text-soft);
+}
+.background-button:hover {
+  color: var(--text);
+}
+.background-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  width: 280px;
+  padding: 10px;
+  transform-origin: top right;
+  animation-duration: var(--menu-time);
+}
+.background-menu:not(.input-menu, .history-menu) {
+  /* Top inset (12), trigger (28), gap (6), and bottom inset (12). */
+  max-height: calc(100dvh - 58px);
+  overflow-y: auto;
+}
+.background-options {
+  margin-top: 8px;
+  display: flex;
+  justify-content: space-between;
+}
+.background-options button {
+  font-size: var(--size-xs);
+  color: var(--text-soft);
+}
+.preview {
+  display: grid;
+  place-items: center;
+  background-color: var(--canvas-bg);
+  width: 80px;
+  height: 50px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--line);
+  margin-bottom: 3px;
+}
+.pattern-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--text-soft);
+}
+.pattern-row span {
+  flex: none;
+}
+.pattern-row div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.pattern-row button {
+  width: 40px;
+  height: 28px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background-color: var(--canvas-bg);
+}
+.pattern-row button[aria-pressed='true'] {
+  border: 1.5px solid var(--accent);
+}
+.preview.no-image {
+  border-style: dashed;
+}
+.background-options [aria-pressed='true'] .preview {
+  border: 1.5px solid var(--accent);
+}
+.image-controls {
+  display: grid;
+  gap: 9px;
+  margin-top: 10px;
+}
+.image-controls .link {
+  justify-self: start;
+}
+@media (prefers-reduced-motion: reduce) {
+  .back-frame:not(.incoming) {
+    display: none;
+  }
+}

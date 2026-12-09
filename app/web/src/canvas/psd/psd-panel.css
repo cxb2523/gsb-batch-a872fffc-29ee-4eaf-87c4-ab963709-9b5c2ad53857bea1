@@ -1,0 +1,410 @@
+.psd-layer-panel,
+.psd-context-menu {
+  position: fixed;
+  zoom: var(--ui-scale, 1);
+  font-size: var(--font-size-small);
+  color: var(--text);
+  user-select: none;
+  overscroll-behavior: contain;
+}
+.psd-layer-panel {
+  z-index: 10;
+  width: min(288px, calc(var(--ui-vw) - 16px));
+  max-height: calc(var(--ui-vh) - 68px);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow: auto;
+  animation: psd-arrive var(--panel-time) ease-out;
+}
+@keyframes psd-arrive {
+  from {
+    opacity: 0;
+    transform: translateX(-5px) scale(0.985);
+  }
+}
+.psd-layer-panel header,
+.psd-layer-panel footer,
+.psd-comp-strip,
+.psd-comps,
+.psd-active-line,
+.psd-row,
+.psd-name-line,
+.psd-fidelity {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.psd-layer-panel header {
+  padding: 1px 3px;
+  color: var(--text-strong);
+  gap: 6px;
+}
+.psd-layer-panel header small {
+  font-size: 11.5px;
+}
+.psd-layer-panel header i {
+  flex: 1;
+}
+.psd-icon,
+.psd-add,
+.psd-eye,
+.psd-fold,
+.psd-fidelity button,
+.psd-materialize {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.psd-icon,
+.psd-eye {
+  width: 26px;
+  height: 26px;
+  color: var(--text-soft);
+  border-radius: var(--radius-thumb);
+}
+.psd-icon:hover:enabled,
+.psd-eye:hover:enabled,
+.psd-fold:hover {
+  background: var(--hover-strong);
+  color: var(--text-strong);
+}
+.psd-icon[aria-pressed='true'] {
+  background: var(--accent-fill);
+  color: var(--accent);
+}
+.psd-fidelity {
+  align-self: start;
+  max-width: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--hover);
+  font-size: 10.5px;
+  padding: 2px 7px;
+  color: var(--text-faint);
+}
+.psd-fidelity button {
+  gap: 2px;
+  color: var(--text-soft);
+  border-left: 1px solid var(--line);
+  padding-left: 5px;
+}
+.psd-fidelity button:hover:enabled {
+  color: var(--text-strong);
+}
+.psd-comp-strip {
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+  padding-block: 1px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-bright) transparent;
+}
+.psd-comp,
+.psd-comp-rename {
+  height: 25px;
+  max-width: 170px;
+  flex-shrink: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: var(--radius-pill);
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  background: var(--hover);
+  color: var(--text-soft);
+  font-size: 11.5px;
+}
+.psd-comp:hover:enabled {
+  background: var(--hover-strong);
+}
+.psd-comp[aria-pressed='true'] {
+  background: var(--accent-fill);
+  border-color: color-mix(in srgb, var(--accent) 36%, transparent);
+  color: var(--tag-text);
+}
+.psd-comp-rename {
+  width: 112px;
+  border-color: var(--accent);
+  user-select: text;
+}
+.psd-add {
+  width: 25px;
+  height: 25px;
+  border: 1px dashed var(--line-bright);
+  color: var(--text-soft);
+  border-radius: var(--radius-pill);
+}
+.psd-add:hover:enabled {
+  background: var(--hover-strong);
+}
+.psd-controls {
+  flex: none;
+  padding: 5px 6px;
+  background: color-mix(in srgb, var(--hover) 55%, transparent);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+}
+.psd-active-line {
+  gap: 6px;
+}
+.psd-active-line select,
+.psd-scrub {
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-thumb);
+  background: var(--hover);
+  font: inherit;
+  font-size: var(--size-xs);
+  color: var(--text);
+}
+.psd-active-line select {
+  min-width: 0;
+  flex: 1;
+  cursor: pointer;
+}
+.psd-active-line select option {
+  color: var(--text);
+  background: var(--bubble-bg);
+}
+.psd-active-line select:hover:enabled,
+.psd-scrub:hover:enabled,
+.psd-scrub.editing {
+  border-color: var(--line-bright);
+}
+.psd-scrub {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.psd-scrub span {
+  color: var(--text-faint);
+  font-size: 11px;
+}
+.psd-scrub b {
+  min-width: 32px;
+  text-align: right;
+  font-weight: 500;
+}
+.psd-scrub input {
+  width: 34px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  text-align: right;
+  user-select: text;
+  appearance: textfield;
+}
+.psd-scrub input::-webkit-inner-spin-button,
+.psd-scrub input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+}
+.psd-fill {
+  text-align: right;
+  padding-top: 4px;
+  animation: arrive var(--menu-time) ease-out;
+}
+.psd-tree {
+  min-height: min(40px, var(--ui-vh));
+  max-height: var(--psd-list);
+  flex: 0 1 auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-bright) transparent;
+}
+.psd-row {
+  height: calc(var(--psd-row) - 1px);
+  border-radius: var(--radius-control);
+  position: absolute;
+  inset-inline: 0;
+  padding: 0 5px;
+  overflow: hidden;
+  cursor: pointer;
+}
+.psd-row:hover {
+  background: var(--hover);
+}
+.psd-row[aria-selected='true'] {
+  background: var(--accent-fill);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.psd-row[aria-selected='true']:hover {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+.psd-indent {
+  align-self: stretch;
+  flex: none;
+  margin-right: -5px;
+  background: repeating-linear-gradient(to right, transparent 0 5px, var(--line) 5px 6px, transparent 6px 12px);
+}
+.psd-clip,
+.psd-fold {
+  flex: none;
+  width: 13px;
+  color: var(--text-faint);
+}
+.psd-fold {
+  height: 24px;
+  border-radius: 3px;
+}
+.psd-row > svg {
+  color: var(--text-soft);
+}
+.psd-thumb {
+  display: block;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: repeating-conic-gradient(var(--hover) 0 25%, transparent 0 50%) 0 0 / 8px 8px var(--bubble-bg);
+}
+.psd-thumb img,
+.psd-mask-thumb img {
+  display: block;
+  pointer-events: none;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.psd-row .psd-chain {
+  color: var(--text-faint);
+  margin-inline: -3px;
+}
+.psd-mask-thumb {
+  width: 23px;
+  height: 27px;
+  border: 1px solid var(--line-bright);
+  border-radius: 4px;
+  overflow: hidden;
+  flex: none;
+}
+.psd-mask-thumb[aria-pressed='true'] {
+  border-color: var(--guide);
+  box-shadow: 0 0 0 1px var(--guide);
+}
+.psd-row-info {
+  flex: 1;
+  min-width: 0;
+}
+.psd-name,
+.psd-sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.psd-name {
+  font-size: 12.8px;
+}
+.psd-name.clip-base {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--text-faint);
+}
+.psd-name-line small {
+  background: var(--hover);
+  color: var(--text-faint);
+  border-radius: 4px;
+  flex: none;
+  font-size: 10px;
+  padding: 0 4px;
+}
+.psd-name-line small.radio {
+  background: var(--accent-fill);
+  color: var(--accent);
+}
+.psd-sub {
+  font-size: 10.5px;
+  line-height: 1.3;
+}
+.psd-row.off .psd-name {
+  color: var(--text-faint);
+}
+.psd-row.off .psd-thumb {
+  opacity: 0.4;
+}
+.psd-eye {
+  opacity: 0.45;
+  touch-action: none;
+}
+.psd-row:hover .psd-eye,
+.psd-row[aria-selected='true'] .psd-eye,
+.psd-eye:focus-visible,
+.psd-eye.solo {
+  opacity: 1;
+}
+.psd-eye[aria-pressed='false'] {
+  opacity: 0.72;
+  color: var(--text-faint);
+}
+.psd-eye.solo {
+  color: var(--accent);
+}
+.psd-hint {
+  text-align: center;
+  color: var(--text-faint);
+  font-size: 10px;
+  line-height: 1.5;
+}
+.psd-layer-panel footer {
+  padding-top: 6px;
+  gap: 4px;
+  border-top: 1px solid var(--line);
+}
+.psd-layer-panel footer .psd-icon {
+  background: var(--hover);
+  width: 31px;
+  height: 31px;
+}
+.psd-materialize {
+  gap: 6px;
+  height: 31px;
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  border-radius: var(--radius-control);
+  background: var(--hover-strong);
+  color: var(--text-strong);
+}
+.psd-layer-panel footer button:hover:enabled {
+  background: var(--active);
+}
+.psd-context-menu {
+  z-index: 15;
+  max-width: calc(var(--ui-vw) - 16px);
+  max-height: calc(var(--ui-vh) - 16px);
+  border-radius: var(--radius-menu);
+  min-width: min(156px, calc(var(--ui-vw) - 16px));
+  padding: 4px;
+  display: grid;
+  overflow: auto;
+}
+.psd-context-menu button {
+  border-radius: var(--radius-thumb);
+  text-align: left;
+  padding: 5px 9px;
+  color: var(--text-soft);
+}
+.psd-context-menu button:hover:enabled,
+.psd-context-menu button:focus-visible {
+  background: var(--hover-strong);
+  color: var(--text-strong);
+}
+.psd-error {
+  color: var(--warn);
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  .psd-layer-panel,
+  .psd-fill {
+    animation: none;
+  }
+}

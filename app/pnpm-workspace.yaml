@@ -1,0 +1,9 @@
+packages:
+  - shared
+  - server
+  - web
+# Sakkan drives the locally installed Claude Code executable.
+ignoredOptionalDependencies:
+  - '@anthropic-ai/claude-agent-sdk-*'
+onlyBuiltDependencies:
+  - esbuild

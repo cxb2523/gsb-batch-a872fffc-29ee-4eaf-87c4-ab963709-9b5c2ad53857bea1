@@ -1,0 +1,35 @@
+.slash-menu-head,
+.slash-menu-actions {
+  align-items: center;
+}
+.slash-menu-actions {
+  margin-inline-start: auto;
+  display: flex;
+  gap: 4px;
+}
+.slash-refresh {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: var(--radius-control);
+  color: var(--text-soft);
+}
+.slash-refresh:enabled:hover,
+.slash-refresh:focus-visible {
+  background: var(--hover-strong);
+}
+.slash-refresh:disabled {
+  opacity: 0.6;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .slash-refresh .is-spinning {
+    animation: slash-refresh-spin 0.8s linear infinite;
+  }
+}
+@keyframes slash-refresh-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

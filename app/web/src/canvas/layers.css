@@ -1,0 +1,111 @@
+.image-layers {
+  position: fixed;
+  z-index: 12;
+  width: min(260px, 100vw);
+  max-height: min(360px, 100vh);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 14px;
+  animation: layer-in var(--panel-time) ease-out;
+}
+.image-layers.closing {
+  pointer-events: none;
+  animation: layer-out var(--panel-time) ease-in forwards;
+}
+.image-layers header,
+.layer-row,
+.layer-name,
+.layer-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.image-layers header {
+  padding: 3px 4px;
+}
+.image-layers small,
+.layer-controls span {
+  font-size: 12px;
+  color: var(--text-faint);
+  margin-left: auto;
+}
+.layer-list {
+  overflow: auto;
+  min-height: 0;
+}
+.layer-list > div {
+  border-radius: 8px;
+}
+.layer-list .chosen {
+  background: var(--hover-strong);
+}
+.layer-row {
+  height: 44px;
+  padding: 0 6px;
+}
+.layer-row button,
+.layer-controls button {
+  border: 0;
+  background: transparent;
+  color: var(--text-soft);
+  display: flex;
+  align-items: center;
+}
+.layer-name {
+  flex: 1;
+  min-width: 0;
+  color: var(--text) !important;
+  text-align: left;
+  padding: 0;
+}
+.layer-name img {
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  object-fit: cover;
+}
+.layer-name .comment-avatar {
+  width: 15px;
+  height: 15px;
+  font-size: 10px;
+  flex: none;
+}
+.layer-name span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.layer-controls {
+  padding: 0 6px 6px;
+}
+.layer-controls input {
+  min-width: 0;
+  flex: 1;
+  accent-color: var(--accent);
+}
+.layer-controls button:hover {
+  color: var(--danger);
+}
+.layer-compose {
+  min-height: 32px;
+  width: 100%;
+  border: 0;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+}
+@keyframes layer-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes layer-out {
+  to {
+    opacity: 0;
+  }
+}

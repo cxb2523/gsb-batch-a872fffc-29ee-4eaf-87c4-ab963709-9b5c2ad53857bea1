@@ -1,0 +1,19 @@
+.disconnected-banner {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 1000;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  flex-wrap: wrap;
+  column-gap: 10px;
+  padding: 10px 16px;
+  background: #c9373c;
+  color: var(--white);
+  text-align: center;
+  font-size: 16px;
+}
+.disconnected-banner span {
+  font-size: 13px;
+  opacity: 0.85;
+}

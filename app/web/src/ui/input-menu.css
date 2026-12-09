@@ -1,0 +1,133 @@
+.input-groups {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.input-group {
+  flex: none;
+}
+.input-group h2 {
+  font-size: var(--size-xs);
+  font-weight: normal;
+  color: var(--text-faint);
+  margin: 0;
+}
+.input-row {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  padding: 4px 1px;
+}
+.input-name {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  font-size: var(--size-body);
+}
+.input-bindings {
+  margin-left: auto;
+  min-width: 0;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: var(--font-size-small);
+}
+.input-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px;
+  height: 24px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  white-space: nowrap;
+}
+.input-remove {
+  width: 16px;
+  height: 16px;
+  margin-right: -4px;
+  margin-left: 2px;
+  display: grid;
+  place-items: center;
+  border-radius: 4px;
+  color: var(--text-soft);
+  opacity: 0;
+}
+.input-chip:hover .input-remove:not(:disabled),
+.input-remove:focus-visible {
+  opacity: 1;
+}
+.input-remove:hover:enabled {
+  color: var(--text);
+  background: var(--hover-strong);
+}
+.input-add {
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+}
+.input-reset {
+  flex: none;
+  width: 16px;
+  height: 18px;
+}
+.input-unset,
+.input-group[aria-label='固定的操作'] .input-row {
+  color: var(--text-faint);
+}
+.input-record,
+.input-conflict {
+  font-size: var(--font-size-small);
+  color: var(--text-soft);
+  margin: 2px 1px 4px;
+}
+.input-record {
+  height: 56px;
+  border: 1.5px dashed var(--accent);
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  padding: 0 8px;
+  text-align: center;
+  touch-action: none;
+  user-select: none;
+}
+.input-record:focus-visible {
+  outline: none;
+}
+.input-conflict {
+  min-height: 26px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.input-text-button {
+  color: var(--text-soft);
+  font-size: var(--font-size-small);
+}
+.input-text-button:hover:enabled {
+  color: var(--text);
+}
+.input-menu footer {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+  text-align: right;
+}
+.input-error {
+  color: var(--danger);
+  font-size: var(--font-size-small);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

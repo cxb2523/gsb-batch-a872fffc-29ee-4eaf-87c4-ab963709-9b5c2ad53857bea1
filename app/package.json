@@ -1,0 +1,22 @@
+{
+  "name": "sakkan-workspace",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "packageManager": "pnpm@10.18.0",
+  "scripts": {
+    "dev": "pnpm --filter @sakkan/shared build && pnpm -r --no-sort --workspace-concurrency=Infinity --stream dev",
+    "build": "pnpm -r build",
+    "start": "pnpm --filter @sakkan/server start",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "format": "prettier --write \"**/*.{ts,tsx,mjs,css,json}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,mjs,css,json}\""
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "prettier": "^3.10.1",
+    "typescript": "~5.9.3",
+    "vitest": "^3.2.4"
+  }
+}

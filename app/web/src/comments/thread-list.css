@@ -1,0 +1,80 @@
+.thread-list {
+  position: absolute;
+  z-index: 7;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  border-radius: var(--radius-pop);
+  padding: 6px;
+  animation: pop var(--menu-time) ease-out;
+  transform-origin: top left;
+  outline: none;
+}
+.thread-list[tabindex]:focus-visible {
+  outline: none;
+}
+.list-heading,
+.list-empty {
+  padding: 4px 8px;
+}
+.list-empty,
+.list-copy small {
+  font-size: var(--font-size-small);
+  color: var(--text-faint);
+}
+.thread-list button {
+  width: 100%;
+  height: 52px;
+  padding: 0 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  border-radius: var(--radius-control);
+}
+.thread-list button:hover,
+.thread-list button:focus-visible {
+  background: var(--hover);
+}
+.thread-list .comment-avatar {
+  width: 24px;
+  height: 24px;
+}
+.list-copy {
+  flex: 1;
+  min-width: 0;
+}
+.list-copy > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list-copy > .list-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-faint);
+}
+.list-title > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text);
+}
+.list-title > svg {
+  flex: none;
+}
+.list-meta {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  padding: 6px 0;
+  justify-content: space-between;
+  color: var(--text-faint);
+  font-size: var(--size-xs);
+}
+.list-meta .spinner {
+  width: 12px;
+  height: 12px;
+}
