@@ -147,6 +147,7 @@ export interface WeatherRuntimeState {
   currentWeatherName: string;
   targetWeatherName: string;
   transitionProgress: number; // 0..1
+  weatherVersion: number; // increments on every preset/region switch
   dataName: string;
   appTypeName: string;
   appDescription: string;

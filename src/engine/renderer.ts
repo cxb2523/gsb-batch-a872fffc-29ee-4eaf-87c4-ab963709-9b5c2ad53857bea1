@@ -1210,6 +1210,10 @@ export class WeatherRenderer {
 
   private elapsed = 0;
   private nextCloudUpdate = 0;
+  private cloudProbeLightning = false;
+  private cloudViewLightning = false;
+  private lastWeatherVersion = -1;
+  private captureBusy = false;
   private windOffset: [number, number] = [0, 0];
   private noiseScale: number[];
   private cumulusWeights: [number[], number[]];
@@ -1761,6 +1765,7 @@ export class WeatherRenderer {
   capture4K(cam: CameraState, state: WeatherRuntimeState): Promise<Blob> {
     const gl = this.gl;
     if (gl.isContextLost()) return Promise.reject(new Error('WebGL context is lost'));
+    if (this.captureBusy) return Promise.reject(new Error('A 4K capture is already in progress'));
     const canvas = gl.canvas;
     if (!(canvas instanceof HTMLCanvasElement)) return Promise.reject(new Error('Capture needs a browser canvas'));
     const [width, height] = [canvas.width, canvas.height];
@@ -1771,13 +1776,23 @@ export class WeatherRenderer {
     const scale = Math.min(1, maxW / 3840, maxH / 2160);
     const targetW = Math.max(1, Math.floor(3840 * scale));
     const targetH = Math.max(1, Math.floor(2160 * scale));
+    this.captureBusy = true;
     return new Promise((resolve, reject) => {
       try {
         canvas.width = targetW;
         canvas.height = targetH;
         this.render(0, cam, state, true);
-        canvas.toBlob((blob) => blob ? resolve(blob) : reject(new Error('4K image could not be encoded')), 'image/png');
+        canvas.toBlob((blob) => {
+          this.captureBusy = false;
+          if (blob) resolve(blob);
+          else reject(new Error('4K image could not be encoded'));
+        }, 'image/png');
+      } catch (err) {
+        this.captureBusy = false;
+        reject(err instanceof Error ? err : new Error(String(err)));
       } finally {
+        // The live view always returns to its previous size and lighting state,
+        // whether the capture succeeded, failed, or never produced a blob.
         canvas.width = width;
         canvas.height = height;
         if (!gl.isContextLost()) {
@@ -1816,14 +1831,17 @@ export class WeatherRenderer {
       gl.bindTexture(gl.TEXTURE_2D, this.cloudView);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, cw, ch, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
     }
-    const lightning = state.lightning.flashIntensity > 0.02;
-    const refreshProbe = still || this.elapsed + dt * 0.20 >= this.nextCloudUpdate || lightning;
+    const lightning = state.lightning.active || state.lightning.flashIntensity > 0.001;
+    const weatherChanged = state.weatherVersion !== this.lastWeatherVersion;
+    this.lastWeatherVersion = state.weatherVersion;
+    const refreshProbe = still || weatherChanged || this.elapsed + dt * 0.20 >= this.nextCloudUpdate ||
+      lightning || this.cloudProbeLightning;
     const old = this.cloudViewBasis;
     const facing = old[6] * forward[0] + old[7] * forward[1] + old[8] * forward[2];
     const overscan = 1.08;
     const tanY = tanHalfFov * overscan;
-    const refreshView = still || this.elapsed + dt * 0.20 >= this.nextCloudView || facing < 0.998 ||
-      Math.abs(tanY - this.cloudViewTan[1]) > 0.008 || resizeCloudView || lightning;
+    const refreshView = still || weatherChanged || this.elapsed + dt * 0.20 >= this.nextCloudView || facing < 0.998 ||
+      Math.abs(tanY - this.cloudViewTan[1]) > 0.008 || resizeCloudView || lightning || this.cloudViewLightning;
     if (refreshView) {
       old.set(right, 0);
       old.set(up, 3);
@@ -1834,7 +1852,11 @@ export class WeatherRenderer {
     }
     if (refreshProbe || refreshView) {
       this.drawClouds(cam, state, refreshProbe, refreshView);
-      if (refreshProbe) this.nextCloudUpdate = this.elapsed + 1 / 24;
+      if (refreshProbe) {
+        this.nextCloudUpdate = this.elapsed + 1 / 24;
+        this.cloudProbeLightning = lightning;
+      }
+      if (refreshView) this.cloudViewLightning = lightning;
     }
     gl.viewport(0, 0, w, h);
 

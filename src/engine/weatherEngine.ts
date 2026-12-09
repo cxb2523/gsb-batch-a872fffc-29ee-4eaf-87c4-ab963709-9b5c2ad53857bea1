@@ -141,7 +141,8 @@ export class WeatherEngine {
   // Weather state & smooth cross-fade
   currentWeatherName: string;
   targetWeatherName: string;
-  timecycleRegion: 'GLOBAL' | 'URBAN' = 'GLOBAL';
+  private _timecycleRegion: 'GLOBAL' | 'URBAN' = 'GLOBAL';
+  weatherVersion = 0; // bumped on every preset/region switch so reflections re-render at once
   transitionProgress = 1.0;
   transitionDurationSec = 6.0;
   private transitionFromSnapshot: EvaluatedSnapshot | null = null;
@@ -152,6 +153,17 @@ export class WeatherEngine {
 
   get autoCycle(): boolean {
     return this._autoCycle;
+  }
+
+  get timecycleRegion(): 'GLOBAL' | 'URBAN' {
+    return this._timecycleRegion;
+  }
+
+  set timecycleRegion(region: 'GLOBAL' | 'URBAN') {
+    if (region !== this._timecycleRegion) {
+      this._timecycleRegion = region;
+      this.weatherVersion++;
+    }
   }
 
   set autoCycle(value: boolean) {
@@ -241,6 +253,7 @@ export class WeatherEngine {
       this.autoCycleIndex = cycleIdx;
     }
     this.autoCycleTimer = 0;
+    this.weatherVersion++;
 
     if (instant) {
       this.currentWeatherName = entry.name;
@@ -970,6 +983,7 @@ export class WeatherEngine {
       currentWeatherName: this.currentWeatherName,
       targetWeatherName: this.targetWeatherName,
       transitionProgress: this.transitionProgress,
+      weatherVersion: this.weatherVersion,
       dataName: snap.dataName,
       appTypeName: snap.appTypeName,
       appDescription: snap.appDescription,
