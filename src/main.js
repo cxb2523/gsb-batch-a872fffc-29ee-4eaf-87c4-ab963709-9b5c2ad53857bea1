@@ -114,6 +114,25 @@ function initialize(res) {
   world.gen(10);
 }
 
+// Read-only automation hook used by the regression harness. It only exposes
+// already-existing objects, and is inert unless something reads it.
+window.__boxel = {
+  gl,
+  world,
+  player,
+  camera,
+  controls,
+  glUtils,
+  state,
+  ray,
+  digAndBuild,
+  regen: () => {
+    player.pos.set(3, 19, 0.3);
+    world.gen();
+    state.lastGen = Date.now();
+  }
+};
+
 function loopy(t, last = t, state) {
   requestAnimationFrame(time => loopy(time, t, state));
   const dt = Math.min(t - last, 100) / 1000;
@@ -140,6 +159,9 @@ function loopy(t, last = t, state) {
   if (controls.keys.isDown(69)) {
     if (Date.now() - state.lastGen > 1000) {
       regenWorld();
+    } else {
+      // Swallow the key so a completed press cannot retrigger a rebuild later.
+      controls.keys.keys[69] = false;
     }
   }
 

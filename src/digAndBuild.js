@@ -22,9 +22,11 @@ const digAndBuild = (block, controls, world, player, blockType = 3) => {
   const z = block.z + (isAdd ? n[2] : 0);
 
   const isBedrock = !isAdd && block.y <= 0;
-  const isPortalChunk = y >= 16;
+  // The portal frame is rebuilt on every world generation; protect only the
+  // cells it actually occupies so the rest of the new terrain stays editable.
+  const isPortalFrame = world.isPortalCell(x, y, z);
   const playerBlocked = isAdd && player.testCell(x, y, z);
-  if (isBedrock || isPortalChunk || playerBlocked) {
+  if (isBedrock || isPortalFrame || playerBlocked) {
     return;
   }
 

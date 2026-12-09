@@ -7,27 +7,41 @@ import SimplexNoise from "../vendor/simplex-noise.js";
 import spiral2D from "./math/spiral2D.js";
 import Vec3 from "./math/Vec3.js";
 
+const AIR = 0;
+const TREE = 1;
+const GRASS = 2;
+const STONE = 3;
+const PORTAL_BLOCK = 4;
+
 class World {
   constructor(gl, x = 16, y = 16, z = 16) {
-    const spiral = spiral2D(3);
-    this.chunks = spiral.map(
-      s => new ChunkModel(gl, new Chunk(x, y, z, s[0], 0, s[1]))
-    );
-    // TODO: fix chunk id-ing.
-    this.chIdx = spiral.map(([x, y]) => `${x}:0:${y}`);
-
-    // Extra chunk for portal
-    this.chunks.push(new ChunkModel(gl, new Chunk(x, y, z, 0, 1, 0)));
-    this.chIdx.push("0:1:0");
-
+    this.gl = gl;
+    this.chunks = [];
+    this.chunkById = new Map();
     this.cx = x;
     this.cy = y;
     this.cz = z;
 
+    // Every chunk mesh records which generation it was built from; meshes
+    // from an older generation are never left on screen.
+    this.generation = 0;
+
+    // Build the terrain chunk grid. `spiral2D(3)` is a complete 7x7 block, so
+    // the world has a solid outer ring instead of a missing edge.
+    const spiral = spiral2D(3);
+    spiral.forEach(([chX, chZ]) => {
+      this.addChunk(x, y, z, chX, 0, chZ);
+    });
+
+    // Extra chunk for portal (stacked above the centre chunk).
+    this.addChunk(x, y, z, 0, 1, 0);
+
     this.portal = {
       renderable: Cube.create(gl, "portal", 3.99, 4.99, 1),
       timeInPortal: 0,
-      leftPortal: false
+      leftPortal: false,
+      // Cells occupied by the portal frame, rebuilt each generation.
+      cells: []
     };
 
     this.ad = {
@@ -37,23 +51,32 @@ class World {
     this.ad.renderable.scale.set(0.75, 0.75, 0.75);
   }
 
+  addChunk(x, y, z, chX, chY, chZ) {
+    const model = new ChunkModel(
+      this.gl,
+      new Chunk(x, y, z, chX, chY, chZ),
+      this
+    );
+    this.chunks.push(model);
+    this.chunkById.set(`${chX}:${chY}:${chZ}`, model);
+    return model;
+  }
+
   update() {
     this.chunks.forEach(c => {
       if (c.chunk.isDirty) {
-        c.rechunk();
+        c.rechunk(this, this.getNeighbourhood(c));
       }
     });
   }
 
   getChunk(x, y, z) {
-    const { chIdx, chunks, cx, cy, cz } = this;
+    const { cx, cy, cz } = this;
     // get chunk
     const chX = Math.floor(x / cx);
     const chZ = Math.floor(z / cz);
     const chY = Math.floor(y / cy);
-    const id = chIdx.indexOf(chX + ":" + chY + ":" + chZ);
-    if (id == -1) return null;
-    return chunks[id];
+    return this.chunkById.get(chX + ":" + chY + ":" + chZ) || null;
   }
 
   getCell(x, y, z) {
@@ -74,40 +97,126 @@ class World {
     if (!chunk) return null;
     const c = chunk.chunk;
     c.set(x - c.xo, y - c.yo, z - c.zo, v);
+    // Neighbouring chunks share the face/AO data on their common border, so
+    // they are dirty too when a block on a chunk edge changes.
+    this.markNeighboursDirty(x, y, z);
     return chunk;
   }
 
+  markNeighboursDirty(x, y, z) {
+    const { cx, cy, cz } = this;
+    // A block's faces and ambient occlusion sample cells up to one cell away,
+    // so every chunk whose volume touches that 3x3x3 box must be rebuilt.
+    // With 16x16x16 chunks this is at most 2 chunks per axis (2x2x2).
+    const chunkSpan = v => {
+      const lo = Math.floor((v - 1) / cx);
+      const hi = Math.floor((v + 1) / cx);
+      return lo === hi ? [lo] : [lo, hi];
+    };
+    const spanY = v => {
+      const lo = Math.floor((v - 1) / cy);
+      const hi = Math.floor((v + 1) / cy);
+      return lo === hi ? [lo] : [lo, hi];
+    };
+    const spanZ = v => {
+      const lo = Math.floor((v - 1) / cz);
+      const hi = Math.floor((v + 1) / cz);
+      return lo === hi ? [lo] : [lo, hi];
+    };
+
+    // The edited chunk itself is already dirty via chunk.set().
+    for (const chX of chunkSpan(x)) {
+      for (const chY of spanY(y)) {
+        for (const chZ of spanZ(z)) {
+          const m = this.chunkById.get(`${chX}:${chY}:${chZ}`);
+          if (m) m.chunk.isDirty = true;
+        }
+      }
+    }
+  }
+
+  // Neighbour lookup table for meshing: for every chunk, the 3x3x3 block of
+  // neighbouring chunk models (indexed by axis offset + 1). Missing chunks
+  // (outside the world) resolve to air, so the outer shell is drawn closed.
+  getNeighbourhood(model) {
+    const c = model.chunk;
+    const out = new Array(27).fill(null);
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const other = this.chunkById.get(`${c.chX + dx}:${c.chY + dy}:${c.chZ + dz}`);
+          out[(dz + 1) * 9 + (dy + 1) * 3 + (dx + 1)] = other ? other.chunk : null;
+        }
+      }
+    }
+    return out;
+  }
+
+  // Fill a chunk's cells with a fresh terrain sample. Pure data operation:
+  // no GPU resources are touched and nothing is drawn until the next update().
+  generateCells(chunk, simplex, density) {
+    const { x: sx, y: sy, z: sz } = chunk;
+    const cells = chunk.cells;
+    const xo = chunk.xo;
+    const zo = chunk.zo;
+
+    for (let y = 0; y < sy; y++) {
+      const yWorld = y + chunk.yo;
+      for (let z = 0; z < sz; z++) {
+        const zWorld = z + zo;
+        const rowBase = z * sx + y * sx * sz;
+        for (let x = 0; x < sx; x++) {
+          let v = AIR;
+          if (yWorld < 1) {
+            v = GRASS; // Ground
+          } else {
+            const n =
+              simplex.noise3D(
+                (x + xo) / density,
+                yWorld / density,
+                zWorld / density
+              ) * 8;
+            const solid = Math.max(0, Math.min(1, Math.floor(n)));
+            if (solid) {
+              const isStone = (n / 3) | (0 == 1);
+              const isWood = (n | 0) % 3 == 2;
+              v = isStone ? STONE : isWood ? TREE : GRASS;
+            }          }
+          cells[rowBase + x] = v;
+        }
+      }
+    }
+  }
+
   gen(initDensity) {
-    const { chunks } = this;
     const simplex = new SimplexNoise();
     const density = initDensity || Math.random() * Math.random() * 40 + 6;
-    // Slice out portal chunk!
-    chunks.slice(0, -1).forEach(cr => {
-      const { chunk } = cr;
-      const AIR = 0;
-      const TREE = 1;
-      const GRASS = 2;
-      const STONE = 3;
-      //const BOOKS = 4;
-      chunk.cells = chunk.cells.map((c, i) => {
-        let x = i % chunk.x + chunk.xo;
-        let z = ((i / chunk.x) | 0) % chunk.z + chunk.zo;
-        let y = ((i / (chunk.x * chunk.z)) | 0) + chunk.yo;
 
-        if (y < 1) return GRASS; // Ground
-        let v = simplex.noise3D(x / density, y / density, z / density) * 8;
-        //const bowl = (Math.sin(x / 4) * Math.cos(z / 4)) * 16;
-        //if (y <= bowl) v = 0;
-        const solid = Math.max(0, Math.min(1, Math.floor(v)));
-        const isStone = (v / 3) | (0 == 1);
-        const isWood = (v | 0) % 3 == 2;
-        return !solid ? AIR : isStone ? STONE : isWood ? TREE : GRASS;
-      });
-      cr.rechunk();
+    // Regenerate all terrain chunks' cell arrays first.
+    this.chunks.forEach(chunkModel => {
+      const { chunk } = chunkModel;
+      // Slice out portal chunk!
+      if (chunk.chY !== 0) return;
+      this.generateCells(chunk, simplex, density);
     });
 
-    this.setPortal();
+    // Paint the portal frame into the new terrain, then rebuild everything
+    // once. Doing this before the meshes are built means there is exactly one
+    // rebuild per chunk per generation and no stale geometry can survive.
+    const portalCells = this.setPortal();
     this.setAd();
+
+    this.generation++;
+
+    // The portal chunk sits directly above the centre chunk; its six faces
+    // must be re-evaluated against the terrain just generated next to it.
+    this.chunks.forEach(chunkModel => {
+      chunkModel.rechunk(this, this.getNeighbourhood(chunkModel));
+    });
+
+    // The portal frame is placed on purpose; remember those cells so edits
+    // cannot remove them and the portal stays intact across generations.
+    this.portal.cells = portalCells;
   }
 
   // Traverse world down ray until hit a cell.
@@ -182,19 +291,48 @@ class World {
     const x = 0;
     const y = 17;
     const z = 0;
+    const cells = [];
 
     portal.timeInPortal = 0;
     portal.leftPortal = false;
     renderable.position.set(x + 3, y + 3.5, z + 0.5);
+    // Bounding box of the portal, used to keep the frame and its open
+    // interior intact while the surrounding new terrain stays editable.
+    portal.bounds = {
+      x0: x,
+      x1: x + 5,
+      y0: y,
+      y1: y + 6,
+      z0: z,
+      z1: z
+    };
+
+    const place = (px, py, pz, v) => {
+      if (this.setCell(px, py, pz, v)) cells.push(`${px}:${py}:${pz}`);
+    };
 
     for (let i = 1; i < 6; i++) {
-      this.setCell(x + i, y, z, 4);
-      this.setCell(x + i, y + 6, z, 4);
+      place(x + i, y, z, PORTAL_BLOCK);
+      place(x + i, y + 6, z, PORTAL_BLOCK);
     }
     for (let i = 0; i < 7; i++) {
-      this.setCell(x, y + i, z, 3);
-      this.setCell(x + 5, y + i, z, 3);
+      place(x, y + i, z, STONE);
+      place(x + 5, y + i, z, STONE);
     }
+    return cells;
+  }
+
+  // Cells that make up the portal frame, and the empty space inside it. Both
+  // are preserved by editing so the portal keeps working across generations.
+  isPortalCell(x, y, z) {
+    if (this.portal.cells.indexOf(`${x}:${y}:${z}`) !== -1) return true;
+    const b = this.portal.bounds;
+    return (
+      b &&
+      x > b.x0 && x < b.x1 &&
+      y > b.y0 && y < b.y1 &&
+      z === b.z0
+    );
   }
 
   didTriggerPortal(pos, dt) {

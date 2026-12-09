@@ -14,3 +14,17 @@ This experiment inspired by the excellent [SketchpunkLabs WebGL2 series](https:/
 * Left click: add block
 * Shift click: delete block
 * Right click: destructo mode!
+
+## World rebuilds
+
+Pressing **E** regenerates the whole terrain. Each rebuild:
+
+* samples all chunks' cell data first, paints the portal frame, then rebuilds
+  every chunk mesh once, stamped with the new generation;
+* meshes with neighbour-aware face culling and ambient occlusion, so chunk
+  borders show no brightness step and there is no hole along the world edge;
+* disposes the previous mesh's VAO/buffers before allocating new ones, so GPU
+  memory returns to a steady level instead of growing with every rebuild.
+
+Run `node test/harness/run.mjs . accept` for a browser check of these
+behaviours (see `test/harness/README.md`).

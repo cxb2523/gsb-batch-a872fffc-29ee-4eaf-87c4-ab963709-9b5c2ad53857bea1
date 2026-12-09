@@ -1,5 +1,14 @@
 const textures = {};
 
+// Debug counters: how many GL objects are outstanding. Used by the harness.
+const stats = { created: {}, deleted: {}, live: {} };
+const count = (bucket, kind, n = 1) => {
+  const b = stats[bucket];
+  b[kind] = (b[kind] || 0) + n;
+  const live = stats.live;
+  live[kind] = (live[kind] || 0) + (bucket === "created" ? n : -n);
+};
+
 const glUtils = {
   ATTR_POSITION_LOC: 0,
   ATTR_NORMAL_LOC: 1,
@@ -59,32 +68,46 @@ const glUtils = {
       }, {});
   },
 
-  createMeshVAO(gl, name, indices, verts, normals, uvs) {
+  // Build a VAO from index/vertex data. Chunk meshes always use 32-bit
+  // indices so a dense chunk can never overflow a 16-bit index range.
+  createMeshVAO(gl, name, indices, verts, normals, uvs, indexType = gl.UNSIGNED_INT) {
     const mesh = {
       drawMode: gl.TRIANGLES,
-      vao: gl.createVertexArray()
+      vao: gl.createVertexArray(),
+      buffers: [],
+      indexType
     };
+    count("created", "VertexArray");
 
     gl.bindVertexArray(mesh.vao);
 
     if (indices) {
       mesh.indices = gl.createBuffer();
+      mesh.buffers.push(mesh.indices);
+      count("created", "Buffer");
       mesh.indexCount = indices.length;
+      // The uploaded array type must match the draw type, or the GPU reads
+      // 16-bit values out of a 32-bit buffer and draws garbage triangles.
+      const typed =
+        indexType === gl.UNSIGNED_INT
+          ? (indices instanceof Uint32Array ? indices : new Uint32Array(indices))
+          : (indices instanceof Uint16Array ? indices : new Uint16Array(indices));
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.indices);
-      gl.bufferData(
-        gl.ELEMENT_ARRAY_BUFFER,
-        new Uint16Array(indices),
-        gl.STATIC_DRAW
-      );
-      //  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, typed, gl.STATIC_DRAW);
     }
 
     if (verts) {
       mesh.verts = gl.createBuffer();
+      mesh.buffers.push(mesh.verts);
+      count("created", "Buffer");
       mesh.vertComponentSize = 3;
       mesh.vertCount = verts.length / mesh.vertComponentSize;
       gl.bindBuffer(gl.ARRAY_BUFFER, mesh.verts);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
+      gl.bufferData(
+        gl.ARRAY_BUFFER,
+        verts instanceof Float32Array ? verts : new Float32Array(verts),
+        gl.STATIC_DRAW
+      );
       gl.enableVertexAttribArray(glUtils.ATTR_POSITION_LOC);
       gl.vertexAttribPointer(
         glUtils.ATTR_POSITION_LOC,
@@ -98,16 +121,28 @@ const glUtils = {
 
     if (normals) {
       mesh.normals = gl.createBuffer();
+      mesh.buffers.push(mesh.normals);
+      count("created", "Buffer");
       gl.bindBuffer(gl.ARRAY_BUFFER, mesh.normals);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(normals), gl.STATIC_DRAW);
+      gl.bufferData(
+        gl.ARRAY_BUFFER,
+        normals instanceof Float32Array ? normals : new Float32Array(normals),
+        gl.STATIC_DRAW
+      );
       gl.enableVertexAttribArray(glUtils.ATTR_NORMAL_LOC);
       gl.vertexAttribPointer(glUtils.ATTR_NORMAL_LOC, 3, gl.FLOAT, false, 0, 0);
     }
 
     if (uvs) {
       mesh.uvs = gl.createBuffer();
+      mesh.buffers.push(mesh.uvs);
+      count("created", "Buffer");
       gl.bindBuffer(gl.ARRAY_BUFFER, mesh.uvs);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(uvs), gl.STATIC_DRAW);
+      gl.bufferData(
+        gl.ARRAY_BUFFER,
+        uvs instanceof Float32Array ? uvs : new Float32Array(uvs),
+        gl.STATIC_DRAW
+      );
       gl.enableVertexAttribArray(glUtils.ATTR_UV_LOC);
       gl.vertexAttribPointer(glUtils.ATTR_UV_LOC, 2, gl.FLOAT, false, 0, 0);
     }
@@ -119,6 +154,47 @@ const glUtils = {
     }
 
     return mesh;
+  },
+
+  // Allocate an extra ARRAY_BUFFER attribute and register it on the mesh so
+  // deleteMesh can release it.
+  createAttribute(gl, mesh, data, loc, components) {
+    const buffer = gl.createBuffer();
+    count("created", "Buffer");
+    mesh.buffers.push(buffer);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(
+      gl.ARRAY_BUFFER,
+      data instanceof Float32Array ? data : new Float32Array(data),
+      gl.STATIC_DRAW
+    );
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, components, gl.FLOAT, false, 0, 0);
+    return buffer;
+  },
+
+  // Destroy every GPU resource attached to a mesh. Safe to call twice.
+  deleteMesh(gl, mesh) {
+    if (!mesh) return;
+    if (mesh.vao) {
+      gl.deleteVertexArray(mesh.vao);
+      count("deleted", "VertexArray");
+      mesh.vao = null;
+    }
+    const buffers = mesh.buffers
+      ? mesh.buffers.slice()
+      : [mesh.indices, mesh.verts, mesh.normals, mesh.uvs];
+    buffers.forEach(b => {
+      if (b) {
+        gl.deleteBuffer(b);
+        count("deleted", "Buffer");
+      }
+    });
+    mesh.buffers = [];
+    mesh.indices = mesh.verts = mesh.normals = mesh.uvs = null;
+    mesh.faceUvs = mesh.ao = null;
+    mesh.indexCount = 0;
+    mesh.vertCount = 0;
   },
 
   loadTexture(gl, name, img, doYFlip = false) {

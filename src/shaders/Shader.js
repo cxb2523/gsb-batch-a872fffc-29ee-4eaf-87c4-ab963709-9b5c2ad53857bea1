@@ -98,7 +98,12 @@ class Shader {
       if (mesh.noCulling) gl.disable(gl.CULL_FACE);
       if (mesh.doBlending) gl.enable(gl.BLEND);
       if (mesh.indexCount) {
-        gl.drawElements(mesh.drawMode, mesh.indexCount, gl.UNSIGNED_SHORT, 0);
+        gl.drawElements(
+          mesh.drawMode,
+          mesh.indexCount,
+          mesh.indexType || gl.UNSIGNED_SHORT,
+          0
+        );
       } else {
         gl.drawArrays(mesh.drawMode, 0, mesh.vertCount);
       }
